@@ -89,11 +89,20 @@ export async function checkIntelligence(browser,baseUrl){
   await page.locator('#use-wallet').click();assert.equal(await page.locator('#wallet').innerText(),'5,200 Kina');
   assert.equal(await page.getByRole('row').filter({hasText:'Ludra weapon selection'}).filter({hasText:'unaffordable'}).count(),3);
   assert.match(await budgetPlan.innerText(),/Add an exact-cost gear change/);
+  const gearChange=page.getByRole('combobox',{name:'Gear change',exact:true});
+  const boundCost=page.getByLabel('Bound Kina cost');
+  const tradableCost=page.getByLabel('Tradable Kina cost');
+  const confirmed=page.getByLabel('I verified the exact change and full cost in game');
+  await gearChange.selectOption('reference:1:0:critBonus');
+  await boundCost.fill('1000');await tradableCost.fill('200');await confirmed.check();
+  await boundCost.fill('1001');assert.equal(await confirmed.isChecked(),false,'a price edit needs a new confirmation');
+  await confirmed.check();
+  await gearChange.selectOption('reference:2:0:accuracy');
+  assert.equal(await boundCost.inputValue(),'','changing the gear choice must clear the prior item cost');
+  assert.equal(await tradableCost.inputValue(),'');assert.equal(await confirmed.isChecked(),false);
   async function confirmGearCost(id,bound,tradable){
-   await page.getByRole('combobox',{name:'Gear change',exact:true}).selectOption(id);
-   await page.getByLabel('Bound Kina cost').fill(String(bound));
-   await page.getByLabel('Tradable Kina cost').fill(String(tradable));
-   await page.getByLabel('I verified the exact change and full cost in game').check();
+   await gearChange.selectOption(id);
+   await boundCost.fill(String(bound));await tradableCost.fill(String(tradable));await confirmed.check();
    await page.getByRole('button',{name:'Use this exact cost'}).click();
    return budgetPlan.innerText();
   }

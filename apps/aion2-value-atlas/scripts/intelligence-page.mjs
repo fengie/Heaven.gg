@@ -199,6 +199,7 @@ function progressFingerprint(s){
 function gainText(gain){if(gain===null||!Number.isFinite(gain))return 'Not modeled';const goal=byId('objective').value;const unit=goal==='hit'?'% hit index':['critBonus','weaponBoost','damageBoost','attackIncrease','doubleChance','combatSpeed','multiHit','perfectChance','moveSpeed'].includes(goal)?' pp':' points';return (gain>0?'+':'')+gain.toLocaleString(undefined,{maximumFractionDigits:3})+unit;}
 function costText(cost){if(!cost||typeof cost!=='object'||Array.isArray(cost))return 'Unknown';if(!Object.keys(cost).length)return 'No resource cost';return Object.entries(cost).map(([k,v])=>{const value=Number.isFinite(v)&&v>=0?fmt(v):Number.isFinite(v?.low)&&Number.isFinite(v?.high)&&v.low>=0&&v.high>=v.low?(v.low===v.high?fmt(v.low):fmt(v.low)+'–'+fmt(v.high)):'Unknown';return value+' '+(k==='recipeKina'?'Kina (usable scope unknown)':k);}).join(' + ');}
 const budgetForm=byId('budget-form'),budgetChoice=byId('budget-choice');
+const budgetBound=byId('budget-bound'),budgetMarket=byId('budget-market'),budgetConfirmed=byId('budget-confirm');
 const confirmedCosts=new Map();
 let budgetSnapshot,budgetCatalog,gearChoices=new Map();
 const budgetStatus={
@@ -257,6 +258,14 @@ function renderConfirmedBuild(data){
   node('p','Net raw Accuracy '+fmt(plan.accuracyDelta)+' · Confirmed cost: '+confirmedCostText(plan.cost)),
   node('small',plan.exact?'Best result among your confirmed choices for this objective.':'Best result found before the search limit.'));
 }
+budgetChoice.addEventListener('change',()=>{
+ budgetBound.value='';
+ budgetMarket.value='';
+ budgetConfirmed.checked=false;
+});
+for(const input of [budgetBound,budgetMarket]){
+ input.addEventListener('input',()=>{budgetConfirmed.checked=false;});
+}
 budgetForm.addEventListener('submit',event=>{
  event.preventDefault();
  const id=budgetChoice.value;
@@ -265,7 +274,7 @@ budgetForm.addEventListener('submit',event=>{
   byId('budget-plan').textContent='Remove a confirmed cost before adding more than '+MAX_CONFIRMED_COSTS+' choices.';
   return;
  }
- confirmedCosts.set(id,{boundKina:byId('budget-bound').valueAsNumber,marketKina:byId('budget-market').valueAsNumber});
+ confirmedCosts.set(id,{boundKina:budgetBound.valueAsNumber,marketKina:budgetMarket.valueAsNumber});
  budgetForm.reset();
  renderConfirmedBuild(analysis());
 });
