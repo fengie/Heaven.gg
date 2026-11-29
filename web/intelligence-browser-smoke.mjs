@@ -45,6 +45,18 @@ export async function checkIntelligence(browser,baseUrl){
   assert.match(await calculateReroll({...scenario,maxAttempts:1}),/Keep the current state/);
   const target=await calculateReroll({...scenario,maxAttempts:1,objective:'target-probability'});
   assert.match(target,/Next action: try/);assert.match(target,/Target probability: 50%/);
+  for(const [probability,expected] of [[1e-7,'<0.001%'],[1-1e-7,'>99.999%']]){
+   const edge=structuredClone(scenario);
+   edge.maxAttempts=1;
+   edge.objective='target-probability';
+   edge.states[0].actions[0].outcomes[0].probability=probability;
+   edge.states[0].actions[0].outcomes[1].probability=1-probability;
+   const result=await calculateReroll(edge);
+   assert.match(result,/Next action: try/);
+   assert.ok(result.includes('Target probability: '+expected),result);
+   await page.getByText('Compare other first choices',{exact:true}).click();
+   assert.match(await rerollResult.innerText(),/Keep the current state · Expected utility: 5 · Target probability: 0%/);
+  }
   assert.match(await calculateReroll({...scenario,budget:{marketKina:200}}),/Missing a budget/);
   assert.doesNotMatch(await rerollResult.innerText(),/Next action: try/);
   const brokenKernel=structuredClone(scenario);

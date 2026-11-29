@@ -208,8 +208,14 @@ const rerollStatus = {
 const objectiveText = {'expected-utility':'Expected utility', 'target-probability':'Target probability'};
 const rerollInput = byId('reroll-scenario'), rerollResult = byId('reroll-result');
 const rerollAction = id => id === 'stop' ? 'Keep the current state' : 'Next action: ' + id;
+function formatTargetProbability(probability){
+ const percent = probability * 100;
+ if (probability > 0 && percent < 0.001) return '<' + fmt(0.001) + '%';
+ if (probability < 1 && percent > 99.999) return '>' + fmt(99.999) + '%';
+ return fmt(percent) + '%';
+}
 const rerollOutcome = result => 'Expected utility: ' + fmt(result.expectedUtility) +
- ' · Target probability: ' + fmt(result.successProbability * 100) + '%';
+ ' · Target probability: ' + formatTargetProbability(result.successProbability);
 rerollInput.addEventListener('input', () => {
  rerollResult.replaceChildren();
  rerollResult.hidden = true;
