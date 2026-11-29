@@ -1,5 +1,5 @@
 import {ArmoryClient,characterKey,parseOfficialCharacterLink} from './armory-engine.mjs';
-import {rankLedger,MAX_ACTION_PREFERENCES} from './intelligence-engine.mjs';
+import {rankLedger,MAX_ACTION_PREFERENCES,planFiniteReroll} from './intelligence-engine.mjs';
 import {rawArmoryIdentity,normalizeRawArmoryBundle,normalizeOfficialArmoryCapture,inspectA2Log,summarizeA2Log,appendCombatEvidence,normalizeCombatEvidence,compareRecordedFights} from './evidence-import.mjs';
 import {analyzeProgression, confirmWallet, walletResources, GOALS, REFERENCE_VERSION,normalizeObservationPack,createObservationPack,normalizeReferenceCatalog,normalizeWalletObservation,appendProgressHistory,normalizeProgressHistory,normalizeActionPreferences} from './intelligence-context.mjs';
 const byId=id=>document.getElementById(id), node=(tag,content)=>{const n=document.createElement(tag);if(content!==undefined)n.textContent=String(content);return n;};
@@ -198,6 +198,53 @@ function progressFingerprint(s){
 
 function gainText(gain){if(gain===null||!Number.isFinite(gain))return 'Not modeled';const goal=byId('objective').value;const unit=goal==='hit'?'% hit index':['critBonus','weaponBoost','damageBoost','attackIncrease','doubleChance','combatSpeed','multiHit','perfectChance','moveSpeed'].includes(goal)?' pp':' points';return (gain>0?'+':'')+gain.toLocaleString(undefined,{maximumFractionDigits:3})+unit;}
 function costText(cost){if(!cost||typeof cost!=='object'||Array.isArray(cost))return 'Unknown';if(!Object.keys(cost).length)return 'No resource cost';return Object.entries(cost).map(([k,v])=>{const value=Number.isFinite(v)&&v>=0?fmt(v):Number.isFinite(v?.low)&&Number.isFinite(v?.high)&&v.low>=0&&v.high>=v.low?(v.low===v.high?fmt(v.low):fmt(v.low)+'–'+fmt(v.high)):'Unknown';return value+' '+(k==='recipeKina'?'Kina (usable scope unknown)':k);}).join(' + ');}
+const rerollStatus = {
+ STATE_OR_BUDGET_UNAVAILABLE: 'Missing states or a resource budget.',
+ ACTION_DOMAIN_UNAVAILABLE: 'Missing the legal actions for a state.',
+ TRANSITION_OR_COST_UNAVAILABLE: 'Missing transition probabilities or a cost.',
+ RESOURCE_BUDGET_UNAVAILABLE: 'Missing a budget for a resource used by an action.',
+ COMPUTATION_LIMIT: 'The scenario exceeds the calculation limit. Reduce the number of states or attempts.'
+};
+const objectiveText = {'expected-utility':'Expected utility', 'target-probability':'Target probability'};
+const rerollInput = byId('reroll-scenario'), rerollResult = byId('reroll-result');
+const rerollAction = id => id === 'stop' ? 'Keep the current state' : 'Next action: ' + id;
+function formatTargetProbability(probability){
+ const percent = probability * 100;
+ if (probability > 0 && percent < 0.001) return '<' + fmt(0.001) + '%';
+ if (probability < 1 && percent > 99.999) return '>' + fmt(99.999) + '%';
+ return fmt(percent) + '%';
+}
+const rerollOutcome = result => 'Expected utility: ' + fmt(result.expectedUtility) +
+ ' · Target probability: ' + formatTargetProbability(result.successProbability);
+rerollInput.addEventListener('input', () => {
+ rerollResult.replaceChildren();
+ rerollResult.hidden = true;
+});
+byId('reroll-form').addEventListener('submit', event => {
+ event.preventDefault();
+ rerollResult.hidden = false;
+ try {
+  if (rerollInput.value.length > rerollInput.maxLength) throw Error('Scenario too large');
+  const result = planFiniteReroll(JSON.parse(rerollInput.value));
+  if (result.status !== 'conditional') {
+   rerollResult.textContent = rerollStatus[result.reason] ?? 'The scenario could not be evaluated.';
+   return;
+  }
+  rerollResult.replaceChildren(node('strong', rerollAction(result.firstAction)),
+   node('p', 'Objective: ' + objectiveText[result.objective]), node('p', rerollOutcome(result)),
+   node('p', 'Expected attempts: ' + fmt(result.expectedAttempts) + ' · Expected cost: ' + costText(result.expectedCost)));
+  const alternatives = result.alternatives.filter(option => option.firstAction !== result.firstAction);
+  if (alternatives.length) {
+   const detail = node('details'), list = node('ul');
+   for (const option of alternatives) list.append(node('li', rerollAction(option.firstAction) + ' · ' +
+    rerollOutcome(option) + ' · Expected cost: ' + costText(option.expectedCost)));
+   detail.append(node('summary', 'Compare other first choices'), list);
+   rerollResult.append(detail);
+  }
+ } catch {
+  rerollResult.textContent = 'Invalid reroll scenario. Check the JSON, resource amounts, and outcome probabilities.';
+ }
+});
 function analysis(){const now=Date.now(),goal=byId('objective').value,encounter=byId('encounter').value,minute=Math.floor(now/60000),walletFresh=Object.keys(walletResources(wallet,snapshot?.key,now)).length>0;const c=analysisCache;if(c&&c.snapshot===snapshot&&c.wallet===wallet&&c.catalog===catalog&&c.goal===goal&&c.encounter===encounter&&c.minute===minute&&c.walletFresh===walletFresh&&c.prefs===prefs&&c.actionPrefs===actionPrefs)return c.value;
  const value=analyzeProgression(snapshot,{wallet,catalog,goal,encounter,now,preferences:prefs,actionPreferences:actionPrefs});analysisCache={snapshot,wallet,catalog,goal,encounter,minute,walletFresh,prefs,actionPrefs,value};return value;}
 

@@ -24,6 +24,46 @@ export async function checkIntelligence(browser,baseUrl){
   const response=await page.goto(new URL('aion2/intelligence.html',baseUrl).href,{waitUntil:'domcontentloaded'});
   assert.equal(response?.status(),200);await page.locator('#objective option').first().waitFor({state:'attached'});
   assert.equal(requests.length,0,'initial blank view must not request a player');
+  const rerollInput=page.locator('#reroll-scenario'),rerollResult=page.locator('#reroll-result');
+  assert.equal(await rerollResult.isHidden(),true,'no scenario means no advice');
+  const action=(id,outcomes)=>({id,kind:'sync',cost:{marketKina:100,boundKina:1},outcomes});
+  const scenario={initialState:'current',budget:{marketKina:200,boundKina:2},maxAttempts:2,states:[
+   {id:'current',utility:5,target:false,actions:[action('try',[{stateId:'good',probability:.5},{stateId:'worse',probability:.5}])]},
+   {id:'worse',utility:0,target:false,actions:[action('repair',[{stateId:'good',probability:1}])]},
+   {id:'good',utility:10,target:true,actions:[]}
+  ]};
+  async function calculateReroll(input){
+   await rerollInput.fill(typeof input==='string'?input:JSON.stringify(input));
+   await page.getByRole('button',{name:'Compare reroll choices'}).click();
+   return rerollResult.innerText();
+  }
+  const next=await calculateReroll(scenario);
+  assert.match(next,/Next action: try/);assert.match(next,/Target probability: 100%/);
+  assert.match(next,/Expected cost: 1\.5 boundKina \+ 150 marketKina/);
+  await page.getByText('Compare other first choices',{exact:true}).click();
+  assert.match(await rerollResult.innerText(),/Keep the current state · Expected utility: 5/);
+  assert.match(await calculateReroll({...scenario,maxAttempts:1}),/Keep the current state/);
+  const target=await calculateReroll({...scenario,maxAttempts:1,objective:'target-probability'});
+  assert.match(target,/Next action: try/);assert.match(target,/Target probability: 50%/);
+  for(const [probability,expected] of [[1e-7,'<0.001%'],[1-1e-7,'>99.999%']]){
+   const edge=structuredClone(scenario);
+   edge.maxAttempts=1;
+   edge.objective='target-probability';
+   edge.states[0].actions[0].outcomes[0].probability=probability;
+   edge.states[0].actions[0].outcomes[1].probability=1-probability;
+   const result=await calculateReroll(edge);
+   assert.match(result,/Next action: try/);
+   assert.ok(result.includes('Target probability: '+expected),result);
+   await page.getByText('Compare other first choices',{exact:true}).click();
+   assert.match(await rerollResult.innerText(),/Keep the current state · Expected utility: 5 · Target probability: 0%/);
+  }
+  assert.match(await calculateReroll({...scenario,budget:{marketKina:200}}),/Missing a budget/);
+  assert.doesNotMatch(await rerollResult.innerText(),/Next action: try/);
+  const brokenKernel=structuredClone(scenario);
+  brokenKernel.states[0].actions[0].outcomes[0].probability=.2;
+  assert.match(await calculateReroll(brokenKernel),/Invalid reroll scenario/);
+  assert.match(await calculateReroll('{bad'),/Invalid reroll scenario/);
+  assert.equal(requests.length,0,'local reroll scenarios must not contact the armory');
   await page.locator('#load-servers').click();
   await page.waitForFunction(()=>document.querySelector('#directory-status').textContent.includes('2 official server identities'));
   await page.locator('#server-filter').selectOption('1101');
