@@ -66,5 +66,51 @@ The five synthetic regressions cover arithmetic, zero/certain probability,
 resource separation, missing assumptions and small probabilities. This is
 source-level math only, not calibrated AION 2 economics, an armory/provider
 request, a live recommendation, UI integration or authorization to spend.
-The real item/patch/action transition kernel and finite-horizon keep/replace/stop
-planner, CP calibration, and visual acceptance remain on issue #32.
+The real item/patch/action transition kernel and CP calibration remain on
+[issue #32](https://github.com/fengie/Heaven.gg/issues/32).
+
+### Finite reroll scenarios
+
+Open [Character Intelligence](intelligence.html), then use **Reroll or keep**.
+Paste the state and action graph for the item you want to compare. No character
+lookup is required. The page runs the existing bounded solver locally and
+displays the first action or the choice to keep the current roll, expected
+utility, terminal target probability, expected attempts, and separate costs.
+This calculation uses the supplied utilities and probabilities. It cannot
+verify the game's current rules, odds or legal rolls.
+
+This example illustrates the input format with hypothetical numbers. For your
+own item, verify each legal action, cost and outcome for its region and patch.
+Use `target-probability` instead of `expected-utility` to rank choices by the
+chance of ending in a state marked as a target.
+
+```json
+{
+  "initialState": "current",
+  "objective": "expected-utility",
+  "budget": {"marketKina": 200, "boundKina": 2},
+  "maxAttempts": 2,
+  "states": [
+    {
+      "id": "current",
+      "utility": 5,
+      "target": false,
+      "actions": [{
+        "id": "try-sync",
+        "kind": "sync",
+        "cost": {"marketKina": 100, "boundKina": 1},
+        "outcomes": [
+          {"stateId": "target", "probability": 0.6},
+          {"stateId": "current", "probability": 0.4}
+        ]
+      }]
+    },
+    {"id": "target", "utility": 10, "target": true, "actions": []}
+  ]
+}
+```
+
+Declare a budget for every resource that an action spends. An empty action list
+means there are no further actions at that state. Missing budgets, missing
+transitions, invalid probability totals, and scenarios beyond the solver's
+limits produce no recommendation. The page does not save or send the scenario.
