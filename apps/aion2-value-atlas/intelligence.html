@@ -35,6 +35,19 @@
 <p id="row-count" role="status">0 discovered opportunities</p>
 <div class="scroll"><table><thead><tr><th scope="col">#</th><th scope="col">Action</th><th scope="col">Selected objective gain</th><th scope="col">Cost &amp; time</th><th scope="col">Affordability</th></tr></thead><tbody id="ledger"><tr><td colspan="5">Choose a character to begin.</td></tr></tbody></table></div>
 </section>
+<section class="panel" aria-labelledby="budget-heading">
+<h2 id="budget-heading">Compare gear changes within your budget</h2>
+<p class="muted" id="budget-help">Choose a change for your observed gear. Confirm both Kina balances above, then enter the full deterministic cost shown in game. Enter zero where a currency is free. Include only changes with a guaranteed result and no material or other costs. The comparison preserves raw Accuracy and uses the objective and encounter selected above.</p>
+<form id="budget-form" aria-describedby="budget-help">
+<div style="display:grid;gap:5px;min-width:0;max-width:100%"><label for="budget-choice">Gear change</label><select id="budget-choice" required style="max-width:100%"></select></div>
+<label>Bound Kina cost<input id="budget-bound" type="number" min="0" max="1000000000000" step="1" required></label>
+<label>Tradable Kina cost<input id="budget-market" type="number" min="0" max="1000000000000" step="1" required></label>
+<label style="display:flex;align-items:center;gap:5px"><input id="budget-confirm" type="checkbox" required style="min-width:0;width:auto"> I verified the exact change and full cost in game</label>
+<button id="budget-add" type="submit" disabled>Use this exact cost</button>
+</form>
+<ul id="budget-costs" aria-label="Confirmed gear costs" hidden></ul>
+<div id="budget-plan" class="notice" role="status" aria-live="polite">Load a gear snapshot to compare changes.</div>
+</section>
 <section class="panel" aria-labelledby="reroll-heading">
 <h2 id="reroll-heading">Reroll or keep</h2>
 <p class="muted" id="reroll-help">Compare keeping your current roll with a bounded sequence of rerolls. Paste a <a href="https://github.com/fengie/Heaven.gg/tree/main/apps/aion2-value-atlas#finite-reroll-scenarios" rel="noreferrer">scenario JSON</a> with your costs, budgets, and outcome probabilities. The comparison runs locally, and its results depend on the probabilities you enter.</p>

@@ -1,7 +1,7 @@
 import {ArmoryClient,characterKey,parseOfficialCharacterLink} from './armory-engine.mjs';
 import {rankLedger,MAX_ACTION_PREFERENCES,planFiniteReroll} from './intelligence-engine.mjs';
 import {rawArmoryIdentity,normalizeRawArmoryBundle,normalizeOfficialArmoryCapture,inspectA2Log,summarizeA2Log,appendCombatEvidence,normalizeCombatEvidence,compareRecordedFights} from './evidence-import.mjs';
-import {analyzeProgression, confirmWallet, walletResources, GOALS, REFERENCE_VERSION,normalizeObservationPack,createObservationPack,normalizeReferenceCatalog,normalizeWalletObservation,appendProgressHistory,normalizeProgressHistory,normalizeActionPreferences} from './intelligence-context.mjs';
+import {analyzeProgression, compareConfirmedBuild, MAX_CONFIRMED_COSTS, confirmWallet, walletResources, GOALS, REFERENCE_VERSION,normalizeObservationPack,createObservationPack,normalizeReferenceCatalog,normalizeWalletObservation,appendProgressHistory,normalizeProgressHistory,normalizeActionPreferences} from './intelligence-context.mjs';
 const byId=id=>document.getElementById(id), node=(tag,content)=>{const n=document.createElement(tag);if(content!==undefined)n.textContent=String(content);return n;};
 const bindingKey='heaven-gg:aion2:intelligence-binding-v1', preferenceKey='heaven-gg:aion2:intelligence-preferences-v1';
 const client=new ArmoryClient();
@@ -198,6 +198,77 @@ function progressFingerprint(s){
 
 function gainText(gain){if(gain===null||!Number.isFinite(gain))return 'Not modeled';const goal=byId('objective').value;const unit=goal==='hit'?'% hit index':['critBonus','weaponBoost','damageBoost','attackIncrease','doubleChance','combatSpeed','multiHit','perfectChance','moveSpeed'].includes(goal)?' pp':' points';return (gain>0?'+':'')+gain.toLocaleString(undefined,{maximumFractionDigits:3})+unit;}
 function costText(cost){if(!cost||typeof cost!=='object'||Array.isArray(cost))return 'Unknown';if(!Object.keys(cost).length)return 'No resource cost';return Object.entries(cost).map(([k,v])=>{const value=Number.isFinite(v)&&v>=0?fmt(v):Number.isFinite(v?.low)&&Number.isFinite(v?.high)&&v.low>=0&&v.high>=v.low?(v.low===v.high?fmt(v.low):fmt(v.low)+'–'+fmt(v.high)):'Unknown';return value+' '+(k==='recipeKina'?'Kina (usable scope unknown)':k);}).join(' + ');}
+const budgetForm=byId('budget-form'),budgetChoice=byId('budget-choice');
+const confirmedCosts=new Map();
+let budgetSnapshot,budgetCatalog,gearChoices=new Map();
+const budgetStatus={
+ 'budget-unavailable':'Confirm fresh bound and tradable Kina balances to compare costs.',
+ 'cost-unavailable':'A confirmed cost no longer matches the observed gear.',
+ 'no-options':'Add an exact-cost gear change to start the comparison.',
+ 'objective-unavailable':'The selected objective cannot evaluate all confirmed changes with the available stats.',
+ 'keep':'Keep the observed build. No confirmed combination improves the selected objective while preserving raw Accuracy within both balances.',
+ 'incomplete':'The search reached its limit before finding an improving plan.'
+};
+function confirmedCostText(cost){
+ return fmt(cost.boundKina)+' bound + '+fmt(cost.marketKina)+' tradable Kina';
+}
+function renderConfirmedBuild(data){
+ const result=byId('budget-plan'),saved=byId('budget-costs');
+ if(snapshot!==budgetSnapshot||catalog!==budgetCatalog){
+  budgetSnapshot=snapshot;
+  budgetCatalog=catalog;
+  confirmedCosts.clear();
+  budgetForm.reset();
+  gearChoices=new Map(data.rows.filter(row=>row.id.startsWith('reference:')).map(row=>[row.id,row.title]));
+  const placeholder=node('option','Choose an observed gear change');
+  placeholder.value='';
+  budgetChoice.replaceChildren(placeholder);
+  for(const [id,title] of gearChoices){
+   const option=node('option',title);
+   option.value=id;
+   budgetChoice.append(option);
+  }
+ }
+ const available=Boolean(snapshot&&!pending&&!lastError&&gearChoices.size);
+ for(const control of budgetForm.elements)control.disabled=!available;
+ saved.hidden=!available||!confirmedCosts.size;
+ saved.replaceChildren();
+ if(!available){
+  result.textContent=pending?'Waiting for the selected gear snapshot.':lastError?'The latest gear check failed. Refresh or import an observation before comparing.':'Load gear that matches a reference to compare changes.';
+  return;
+ }
+ for(const [id,cost] of confirmedCosts){
+  const title=gearChoices.get(id),row=node('li',title+' · '+confirmedCostText(cost)+' ');
+  const remove=node('button','Remove');
+  remove.type='button';
+  remove.setAttribute('aria-label','Remove cost for '+title);
+  remove.addEventListener('click',()=>{confirmedCosts.delete(id);renderConfirmedBuild(analysis());});
+  row.append(remove);
+  saved.append(row);
+ }
+ const plan=compareConfirmedBuild(data,confirmedCosts,{goal:byId('objective').value,encounter:byId('encounter').value});
+ if(plan.status!=='plan'){
+  result.textContent=budgetStatus[plan.status];
+  return;
+ }
+ const list=node('ul');
+ for(const change of plan.changes)list.append(node('li',change.title));
+ result.replaceChildren(node('strong','Budgeted comparison · '+gainText(plan.gain)),list,
+  node('p','Net raw Accuracy '+fmt(plan.accuracyDelta)+' · Confirmed cost: '+confirmedCostText(plan.cost)),
+  node('small',plan.exact?'Best result among your confirmed choices for this objective.':'Best result found before the search limit.'));
+}
+budgetForm.addEventListener('submit',event=>{
+ event.preventDefault();
+ const id=budgetChoice.value;
+ if(!snapshot||pending||lastError||!gearChoices.has(id)||!budgetForm.checkValidity())return;
+ if(confirmedCosts.size>=MAX_CONFIRMED_COSTS&&!confirmedCosts.has(id)){
+  byId('budget-plan').textContent='Remove a confirmed cost before adding more than '+MAX_CONFIRMED_COSTS+' choices.';
+  return;
+ }
+ confirmedCosts.set(id,{boundKina:byId('budget-bound').valueAsNumber,marketKina:byId('budget-market').valueAsNumber});
+ budgetForm.reset();
+ renderConfirmedBuild(analysis());
+});
 const rerollStatus = {
  STATE_OR_BUDGET_UNAVAILABLE: 'Missing states or a resource budget.',
  ACTION_DOMAIN_UNAVAILABLE: 'Missing the legal actions for a state.',
@@ -263,6 +334,7 @@ function render(){
  const age=Math.max(0,Math.floor((Date.now()-snapshot.checkedAt)/60000));
  byId('coverage').textContent=`${snapshotMode==='imported'?'Imported historical observation':'Armory observation'} · ${snapshot.checkedAt===0?'Original observation time unknown':'Last summary check '+age+' min ago'} · item details ${detail}/${snapshot.equipment.length} · boards ${boards}/${snapshot.boards.length}. Upstream update time unknown. Live wallet, inventory, full quest history, exact legal roll definitions and calibrated DPS remain unavailable.${snapshot.complete?' Published snapshot sections loaded.':' Partial snapshot; missing details are not assumed zero.'}${lastError?' Refresh failed; showing previous observations.':''}`;}
  const data=analysis();const rows=rankLedger(data.rows,data.resources,prefs,byId('sort').value,actionPrefs);
+ renderConfirmedBuild(data);
  byId('source-context').textContent=snapshot?`${data.matchingItems} equipped items matched a reference (${data.importedMatchingItems} exact-item imported; remaining matches use ${REFERENCE_VERSION}). ${catalog?'Imported source version '+catalog.version+'; current legality unverified. ':''}Aggregate inputs available: ${Object.keys(data.totals).join(', ')||'none'}. Hit index assumes unchanged rotation/defense, no forced crit, and no raw accuracy loss. Raw objectives compare explicit line values, not actual DPS. Derived attribute contributions below are not complete aggregate combat stats.`:'Reference model activates after character import.';
  const plan=byId('best-plan');plan.replaceChildren();
  if(data.best?.changes.length){plan.append(node('strong',`Best conditional ${GOALS[byId('objective').value]} combination: ${gainText(data.best.gain)}`));const ul=node('ul');for(const r of data.best.changes)ul.append(node('li',r.title));plan.append(ul,node('small',`${data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${data.search.evaluated.toLocaleString()} combinations; one line per item, selected reference stats only. Net raw Accuracy ${(data.best.delta.accuracy??0)>=0?'+':''}${data.best.delta.accuracy??0}. Legality, cost and actual performance unverified.`));}

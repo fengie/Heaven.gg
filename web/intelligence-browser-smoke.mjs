@@ -84,11 +84,34 @@ export async function checkIntelligence(browser,baseUrl){
   assert.equal(await page.locator('#ledger tr').count(),rows);assert.equal(requests.length,count,'preference changes must not query the provider');
   assert.match(await page.locator('#best-plan').innerText(),/12\.84 pp/);
   assert.match(await page.locator('#preferred-plan').innerText(),/No positive conditional plan without disliked actions/);
+  const budgetPlan=page.locator('#budget-plan');
+  assert.match(await budgetPlan.innerText(),/Confirm fresh bound and tradable Kina/);
   await page.locator('#use-wallet').click();assert.equal(await page.locator('#wallet').innerText(),'5,200 Kina');
   assert.equal(await page.getByRole('row').filter({hasText:'Ludra weapon selection'}).filter({hasText:'unaffordable'}).count(),3);
+  assert.match(await budgetPlan.innerText(),/Add an exact-cost gear change/);
+  async function confirmGearCost(id,bound,tradable){
+   await page.getByRole('combobox',{name:'Gear change',exact:true}).selectOption(id);
+   await page.getByLabel('Bound Kina cost').fill(String(bound));
+   await page.getByLabel('Tradable Kina cost').fill(String(tradable));
+   await page.getByLabel('I verified the exact change and full cost in game').check();
+   await page.getByRole('button',{name:'Use this exact cost'}).click();
+   return budgetPlan.innerText();
+  }
+  assert.match(await confirmGearCost('reference:1:0:critBonus',1000,200),/Keep the observed build/);
+  const paired=await confirmGearCost('reference:2:0:accuracy',4000,0);
+  assert.match(paired,/12\.84 pp/);
+  assert.match(paired,/Shoulder: Accuracy 31/);
+  assert.match(paired,/Shoes: Critical Hit 26/);
+  assert.match(paired,/5,000 bound \+ 200 tradable Kina/);
+  assert.match(await confirmGearCost('reference:2:0:accuracy',4001,0),/Keep the observed build/);
+  assert.match(await confirmGearCost('reference:2:0:accuracy',4000,0),/12\.84 pp/);
+  assert.match(await confirmGearCost('reference:1:0:critBonus',1000,201),/Keep the observed build/);
+  assert.equal(requests.length,count,'budgeted comparison must not query the provider');
   await page.locator('#refresh').click();assert.equal(await page.locator('#wallet').innerText(),'Unknown');
+  assert.doesNotMatch(await budgetPlan.innerText(),/12\.84 pp/);
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Published character data checked'),{},{timeout:25000});
   await page.locator('#use-wallet').click();assert.equal(await page.locator('#wallet').innerText(),'5,200 Kina');
+  assert.match(await budgetPlan.innerText(),/Add an exact-cost gear change/);
   await page.locator('#clear-wallet').click();assert.equal(await page.locator('#wallet').innerText(),'Unknown');
   assert.equal(await page.getByRole('row').filter({hasText:'Ludra weapon selection'}).filter({hasText:'unaffordable'}).count(),0);
   await page.reload({waitUntil:'domcontentloaded'});

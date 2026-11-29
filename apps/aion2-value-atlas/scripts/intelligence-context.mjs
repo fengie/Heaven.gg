@@ -274,26 +274,53 @@ function candidates(snapshot,catalog){
  return {rows,matchingItems,importedMatchingItems};
 }
 const baseline=()=>({attack:0,accuracy:0,crit:0,critBonus:0,weaponBoost:0,damageBoost:0,attackIncrease:0,doubleChance:0});
-// One target per equipped slot, with every visible single-line reference row retained.
-// The exact reference oracle is bounded; pair search supplies a useful incumbent before DFS.
-function optimize(rows,totals,goal,encounter,preserveAccuracy,maxEvaluations){
+function buildSearchInputs(rows,totals,goal,encounter,preserveAccuracy,costs){
  const evaluate=d=>goal==='hit'?scenarioGain(d,totals,encounter):rawGain(d,goal);
  const project=d=>Object.fromEntries(Object.entries(d).filter(([k])=>goal==='hit'?modeled.has(k):k==='accuracy'||k===goal));
  const options=rows.filter(r=>goal!=='hit'||Object.entries(r.delta).every(([k,v])=>!v||modeled.has(k))&&scenarioGain({...r.delta,accuracy:0},totals,encounter)!==null);
- const byId=new Map(options.map(r=>[r.id,r]));const groups=new Map();
- for(const r of options){if(!groups.has(r.slotPos))groups.set(r.slotPos,[]);groups.get(r.slotPos).push({id:r.id,delta:project(r.delta)});}
+ const groups=new Map();
+ for(const r of options){
+  if(!groups.has(r.slotPos))groups.set(r.slotPos,[]);
+  groups.get(r.slotPos).push({id:r.id,delta:project(r.delta),...(costs?{cost:costs.get(r.id)}:{})});
+ }
+ const domain=[...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([slot,opts])=>[
+  {id:`keep:${slot}`,delta:{},...(costs?{cost:{}}:{})},...opts.sort((a,b)=>a.id.localeCompare(b.id))
+ ]);
+ const offset=preserveAccuracy||goal==='hit'?0:1e8;
+ const base={...baseline(),accuracy:offset};
+ const score=d=>evaluate({...d,accuracy:d.accuracy-offset})??-Number.MAX_SAFE_INTEGER;
+ return {options,domain,base,score,evaluate};
+}
+// One target per equipped slot, with every visible single-line reference row retained.
+// The exact reference oracle is bounded; pair search supplies a useful incumbent before DFS.
+function optimize(rows,totals,goal,encounter,preserveAccuracy,maxEvaluations){
+ const {options,domain,base,score,evaluate}=buildSearchInputs(rows,totals,goal,encounter,preserveAccuracy);
+ const byId=new Map(options.map(r=>[r.id,r]));
  let best={changes:[],delta:{},gain:0};let pairEvaluated=0,pairComplete=true;
  function consider(changes,delta){if((preserveAccuracy||goal==='hit')&&(delta.accuracy??0)<-1e-9)return;const gain=evaluate(delta);if(gain===null)return;
   if(gain>best.gain+1e-9||Math.abs(gain-best.gain)<=1e-9&&changes.length<best.changes.length)best={changes,delta,gain};}
  for(const r of options)consider([r],r.delta);
  outer:for(let i=0;i<options.length;i++)for(let j=i+1;j<options.length;j++){if(options[i].slotPos===options[j].slotPos)continue;if(pairEvaluated>=maxEvaluations){pairComplete=false;break outer;}pairEvaluated++;consider([options[i],options[j]],plus(options[i].delta,options[j].delta));}
- const domain=[...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([slot,opts])=>[{id:`keep:${slot}`,delta:{}},...opts.sort((a,b)=>a.id.localeCompare(b.id))]);
- // Offset only the search-state accuracy constraint when the user explicitly permits raw accuracy loss.
- const offset=preserveAccuracy||goal==='hit'?0:1e8;
- const base={...baseline(),accuracy:offset};const score=d=>evaluate({...d,accuracy:d.accuracy-offset})??-Number.MAX_SAFE_INTEGER;
  const result=domain.length>64?{evaluated:0,exact:false,best:null}:domain.length?enumerateBuilds({base,groups:domain,evaluate:score,minAccuracy:0,maxEvaluations}):{evaluated:0,exact:true,best:null};
  if(result.best){const changes=result.best.ids.map(id=>byId.get(id)).filter(Boolean);const delta=changes.reduce((d,r)=>plus(d,r.delta),{});consider(changes,delta);}
- return {best,search:{exact:result.exact,pairComplete,evaluated:result.evaluated,pairEvaluated,slots:groups.size,modeledOptions:options.length}};
+ return {best,search:{exact:result.exact,pairComplete,evaluated:result.evaluated,pairEvaluated,slots:domain.length,modeledOptions:options.length}};
+}
+export const MAX_CONFIRMED_COSTS=24;
+export function compareConfirmedBuild(data,costs,{goal,encounter}){
+ const {rows,totals,resources}=data;
+ if(!own(GOALS,goal)||!own(encounters,encounter)||!(costs instanceof Map)||costs.size>MAX_CONFIRMED_COSTS)throw Error('Invalid build comparison');
+ const currency=['boundKina','marketKina'];
+ if(!currency.every(key=>resources[key]?.fresh&&balance(resources[key].low)&&resources[key].low===resources[key].high))return {status:'budget-unavailable'};
+ const selected=rows.filter(row=>row.id.startsWith('reference:')&&costs.has(row.id));
+ if(selected.length!==costs.size||[...costs.values()].some(cost=>!record(cost)||!currency.every(key=>balance(cost[key]))))return {status:'cost-unavailable'};
+ if(!selected.length)return {status:'no-options'};
+ const {options,domain,base,score}=buildSearchInputs(selected,totals,goal,encounter,true,costs);
+ if(options.length!==selected.length)return {status:'objective-unavailable'};
+ const budget=Object.fromEntries(currency.map(key=>[key,resources[key].low]));
+ const result=enumerateBuilds({base,groups:domain,evaluate:score,budget,maxEvaluations:20000,maxVisited:50000});
+ if(!result.best||result.best.score<=1e-9)return {status:result.exact?'keep':'incomplete'};
+ const changes=result.best.ids.flatMap(id=>selected.filter(row=>row.id===id));
+ return {status:'plan',changes,cost:result.best.cost,gain:result.best.score,accuracyDelta:result.best.state.accuracy,exact:result.exact};
 }
 export function analyzeProgression(snapshot,{wallet=null,catalog=null,preferences={},actionPreferences=new Map(),sort='recommended',goal='hit',encounter='transcendence',preserveAccuracy=true,now=Date.now(),maxEvaluations=20000}={}){
  if(!own(GOALS,goal)||!own(encounters,encounter)||!Number.isSafeInteger(maxEvaluations)||maxEvaluations<1||maxEvaluations>100000)throw Error('Invalid comparison settings');
