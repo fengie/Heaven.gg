@@ -6,9 +6,9 @@ Before work, verify the live target repository, current branches/PRs and ownersh
 
 ### Start ordinary GitHub issue work without a checkout
 
-For ordinary source work that starts from a GitHub issue, verify the authenticated owner, Manager main, this file at that revision, and the original issue through GitHub. After the bootstrap reads above, follow the [shared projectless task lookup](https://github.com/fengie/heaven-toolbox/issues/1365#issuecomment-7254752651) before planning, using the original Manager issue as the only task input. The guide selects the shared launcher on verified Toolbox main when available and provides bounded authenticated GitHub reads when the launcher is absent.
+For ordinary source work that starts from a GitHub issue, verify the authenticated owner, Heaven.gg main, this file at that revision, and the original issue through GitHub. After the bootstrap reads above, follow the [shared projectless task lookup](https://github.com/fengie/heaven-toolbox/issues/1365#issuecomment-7254752651) before planning, using the original Heaven.gg issue as the only task input. The guide selects the shared launcher on verified Toolbox main when available and provides bounded authenticated GitHub reads when the launcher is absent.
 
-Resolve current Toolbox main independently for research and keep the [declared capability pin](.heaven/toolbox-subscriptions.json) as inheritance lineage. Verify exact source and applicability before reuse. If identity, access, freshness, or scope cannot be verified, record the gap and hold the affected reuse. Keep private evidence in the authorized session. Continue to use the existing Manager layout, ownership, review and publication rules and any applicable managed admission.
+Resolve current Toolbox main independently for research and keep the [declared capability pin](.heaven/toolbox-subscriptions.json) as inheritance lineage. Verify exact source and applicability before reuse. If identity, access, freshness, or scope cannot be verified, record the gap and hold the affected reuse. Keep private evidence in the authorized session. Continue to use the existing Heaven.gg layout, ownership, review and publication rules and any applicable managed admission.
 
 ### Research from a verified Toolbox checkout
 
