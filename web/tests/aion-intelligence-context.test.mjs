@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {analyzeProgression, observedTotals, confirmWallet, walletResources, scenarioGain, normalizeActionPreferences} from '../../apps/aion2-value-atlas/scripts/intelligence-context.mjs';
+import {analyzeProgression, compareConfirmedBuild, observedTotals, confirmWallet, walletResources, scenarioGain, normalizeActionPreferences} from '../../apps/aion2-value-atlas/scripts/intelligence-context.mjs';
 const now=Date.parse('2026-11-23T20:00:00Z'), key={region:'nae',serverId:'1101',characterId:'fixture='};
 const gear=(slotPos,slotPosName,lines,level=102)=>({id:100+slotPos,slotPos,slotPosName,name:slotPosName,enchantLevel:5,detailCheckedAt:now,detail:{id:100+slotPos,level,subStats:lines,maxEnchantLevel:10}});
 const line=(name,value)=>({name,value});
@@ -105,4 +105,35 @@ test('saved action preferences reject cross-character, duplicate and malformed o
  assert.throws(()=>normalizeActionPreferences({...packet,entries:[['action','unknown']]},key));
  assert.throws(()=>normalizeActionPreferences({...packet,entries:Array.from({length:257},(_,i)=>[String(i),'prefer'])},key));
  assert.deepEqual(normalizeActionPreferences(null,key),new Map());
+});
+
+test('actual character comparison prunes unreachable branches but retains the coordinated accuracy recovery',()=>{
+ const s={...snapshot,equipment:[gear(1,'Shoulder',[line('Accuracy','31')]),gear(2,'Shoes',[line('Critical Hit','26')])]};
+ const x=analyzeProgression(s,{now,goal:'critBonus',preserveAccuracy:true});
+ assert.equal(x.search.exact,true);
+ assert.ok(x.search.reachabilityPruned>0);
+ assert.ok(x.search.visited>x.search.evaluated);
+ assert.equal(x.best.changes.length,2);
+ assert.ok(Math.abs(x.best.gain-12.84)<1e-9);
+ assert.ok(x.best.delta.accuracy>=0);
+ assert.ok(x.rows.some(r=>r.id.startsWith('reference:')&&r.delta.accuracy<0));
+});
+
+test('confirmed-cost comparison exposes safe search pruning and the exact affordable coordinated plan',()=>{
+ const s={...snapshot,equipment:[gear(1,'Shoulder',[line('Accuracy','31')]),gear(2,'Shoes',[line('Critical Hit','26')])]};
+ const data=analyzeProgression(s,{now,goal:'critBonus',wallet:confirmWallet({schema:'heaven-gg/aion2-profile/v1',boundKina:3,tradableKina:2},key,now)});
+ const bestIds=data.best.changes.map(r=>r.id);
+ const costs=new Map([[bestIds[0],{boundKina:3,marketKina:0}],[bestIds[1],{boundKina:0,marketKina:2}]]);
+ const result=compareConfirmedBuild(data,costs,{goal:'critBonus',encounter:'transcendence'});
+ assert.equal(result.status,'plan');
+ assert.equal(result.exact,true);
+ assert.deepEqual(result.changes.map(r=>r.id).sort(),bestIds.sort());
+ assert.deepEqual(result.cost,{boundKina:3,marketKina:2});
+ assert.ok(Math.abs(result.gain-12.84)<1e-9);
+ assert.ok(result.search.reachabilityPruned>0);
+ const tooLittle={...data,resources:{...data.resources,marketKina:{low:0,high:0,fresh:true}}};
+ const keep=compareConfirmedBuild(tooLittle,costs,{goal:'critBonus',encounter:'transcendence'});
+ assert.equal(keep.status,'keep');
+ assert.equal(keep.search.exact,true);
+ assert.ok(keep.search.pruned>0);
 });
