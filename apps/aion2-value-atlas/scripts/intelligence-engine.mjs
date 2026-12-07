@@ -79,7 +79,10 @@ function suffixReachability(base,domain,constraints,resourceCount){
 // acquisition costs, not uncertain reroll prices. No budget means theoretical.
 export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},budget,maxEvaluations=100000,maxVisited=1000000,topK=1,pruneUnreachable=false}){
  const invalid=()=>{throw Error('invalid search domain');};
- if(!validRecord(base)||Object.entries(base).some(([key,n])=>statKeys.has(key)&&!finite(n))||
+ if(!validRecord(base))invalid();
+ // Snapshot own enumerable state once so validation, bounds and traversal agree.
+ const initialState={...base};
+ if(Object.entries(initialState).some(([key,n])=>statKeys.has(key)&&!finite(n))||
     !Array.isArray(groups)||groups.length>64||
     groups.some(g=>!Array.isArray(g)||g.length===0||g.length>4096)||
     groups.reduce((n,g)=>n+g.length,0)>16384||
@@ -103,12 +106,15 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
  const domain=groups.map(group=>{
   const seen=new Set();
   return group.map(opt=>{
-   if(!validRecord(opt)||typeof opt.id!=='string'||opt.id.length===0||opt.id.length>128||
-      seen.has(opt.id)||(opt.delta!=null&&!validRecord(opt.delta)))invalid();
-   seen.add(opt.id);
-   const delta=opt.delta??{};
-   for(const [key,n] of Object.entries(delta))
+   if(!validRecord(opt))invalid();
+   const {id,delta:rawDelta}=opt;
+   if(typeof id!=='string'||id.length===0||id.length>128||
+      seen.has(id)||(rawDelta!=null&&!validRecord(rawDelta)))invalid();
+   seen.add(id);
+   const deltaEntries=Object.entries(rawDelta??{});
+   for(const [key,n] of deltaEntries)
     if(!statKeys.has(key)||!finite(n))throw Error('unsupported stat or unit');
+   const delta=Object.fromEntries(deltaEntries);
    const cost=new Map();
    if(budgeted){
     if(opt.cost==null)missing=missing??'ACQUISITION_COST_UNAVAILABLE';
@@ -118,14 +124,14 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
      if(n>0&&!balances.has(key))missing=missing??'RESOURCE_BUDGET_UNAVAILABLE';
     }
    }
-   return {id:opt.id,delta,cost};
+   return {id,delta,cost};
   });
  });
  if(resources.size>16)invalid();
  if(missing)return unknown(missing);
  const keys=[...resources].sort(compare),initial=keys.map(key=>balances.get(key)??0);
  for(const group of domain)for(const opt of group)opt.cost=keys.map(key=>opt.cost.get(key)??0);
- const reachability=pruneUnreachable?suffixReachability(base,domain,constraints,keys.length):null;
+ const reachability=pruneUnreachable?suffixReachability(initialState,domain,constraints,keys.length):null;
  let evaluated=0,visited=0,pruned=0,reachabilityPruned=0,exact=true;
  const ids=[],alternatives=[];
  function remember(state,available){
@@ -165,7 +171,7 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
   }
   return true;
  }
- visit(0,{...base},initial);
+ visit(0,initialState,initial);
  const best=alternatives[0]??null;
  return {best,alternatives,evaluated,visited,pruned,reachabilityPruned,exact,
   status:exact?(best?'optimal':'infeasible'):(best?'bounded-candidate':'search-incomplete'),
