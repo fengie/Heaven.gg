@@ -31,7 +31,7 @@ function searchResourceEntries(value,invalid){
      !Number.isSafeInteger(n)||n<0||n>1_000_000_000_000)invalid();
  return entries;
 }
-// Only prune with provable, independently attainable upper/lower bounds.
+// Only prune with provable coordinate-wise upper/lower bounds.
 // Safe-integer stat arithmetic avoids floating-point reassociation at a
 // feasibility threshold. Fractional/unsafe dimensions remain exhaustive.
 function suffixReachability(base,domain,constraints,resourceCount){
@@ -43,14 +43,14 @@ function suffixReachability(base,domain,constraints,resourceCount){
     domain.some(g=>g.some(opt=>Object.values(opt.delta).some(n=>Math.abs(n)>magnitudeLimit))))return null;
  const statBounds=[];
  for(const [key,minimum] of constraints){
-  const initial=base[key]??0;
+  const initial=own(base,key)?base[key]:0;
   if(!Number.isSafeInteger(initial)||!Number.isSafeInteger(minimum))continue;
   let envelope=Math.abs(initial),usable=true;
   const upper=new Array(size+1).fill(0);
   for(let i=size-1;i>=0;i--){
    let largest=-Infinity,maxAbs=0;
    for(const opt of domain[i]){
-    const value=opt.delta[key]??0;
+    const value=own(opt.delta,key)?opt.delta[key]:0;
     if(!Number.isSafeInteger(value)){usable=false;break;}
     largest=Math.max(largest,value);maxAbs=Math.max(maxAbs,Math.abs(value));
    }
@@ -143,7 +143,7 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
   if(visited>=maxVisited){exact=false;return false;}
   visited++;
   if(reachability&&(
-   reachability.statBounds.some(({key,minimum,upper})=>(state[key]??0)+upper[i]<minimum)||
+   reachability.statBounds.some(({key,minimum,upper})=>(own(state,key)?state[key]:0)+upper[i]<minimum)||
    reachability.costs[i].some((minimum,j)=>minimum>available[j])
   )){
    pruned++;reachabilityPruned++;return true;
