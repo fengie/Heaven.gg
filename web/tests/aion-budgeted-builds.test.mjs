@@ -174,3 +174,20 @@ test('pruning validates the entire domain and preserves bounded, not infeasible,
  assert.equal(bounded.status,'search-incomplete');
  assert.throws(()=>enumerateBuilds(scenario({pruneUnreachable:'true'})),/invalid search domain/);
 });
+
+test('reachability uses the same own-property delta semantics as the evaluator',()=>{
+ const inherited=Object.create({accuracy:-100});
+ const input={base:{attack:10,accuracy:1},groups:[[opt('keep',inherited,{})]],evaluate,minAccuracy:1};
+ const reference=enumerateBuilds(input);
+ const improved=enumerateBuilds({...input,pruneUnreachable:true});
+ assert.equal(improved.exact,true);
+ assert.deepEqual(improved.best,reference.best);
+ assert.equal(improved.best.state.accuracy,1);
+});
+
+test('reachability cannot hide a potential nonfinite accumulated stat behind an unreachable constraint',()=>{
+ const input={base:{attack:Number.MAX_VALUE,accuracy:0},
+  groups:[[opt('huge',{attack:Number.MAX_VALUE},{})]],evaluate,minAccuracy:1};
+ for(const pruneUnreachable of [false,true])
+  assert.throws(()=>enumerateBuilds({...input,pruneUnreachable}),/unsupported stat or unit/);
+});
