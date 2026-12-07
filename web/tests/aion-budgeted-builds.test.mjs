@@ -191,3 +191,34 @@ test('reachability cannot hide a potential nonfinite accumulated stat behind an 
  for(const pruneUnreachable of [false,true])
   assert.throws(()=>enumerateBuilds({...input,pruneUnreachable}),/unsupported stat or unit/);
 });
+
+test('reachability ignores non-enumerable stat properties exactly as traversal does',()=>{
+ const hiddenDelta=Object.defineProperty({},'accuracy',{value:-100});
+ const hiddenBase=Object.defineProperty({attack:10},'accuracy',{value:-100});
+ for(const input of [
+  {base:{attack:10,accuracy:1},groups:[[opt('keep',hiddenDelta,{})]]},
+  {base:hiddenBase,groups:[[opt('restore',{accuracy:1},{})]]}
+ ]){
+  const reference=enumerateBuilds({...input,evaluate,minAccuracy:1});
+  const improved=enumerateBuilds({...input,evaluate,minAccuracy:1,pruneUnreachable:true});
+  assert.equal(reference.status,'optimal');
+  assert.equal(improved.status,'optimal');
+  assert.deepEqual(improved.alternatives,reference.alternatives);
+  assert.equal(improved.best.state.accuracy,1);
+ }
+});
+
+test('enumeration and reachability consume a single validated snapshot of stat values',()=>{
+ for(const pruneUnreachable of [false,true]){
+  let baseReads=0,deltaReads=0;
+  const sourceBase={attack:10,get accuracy(){return ++baseReads===1?1:-100;}};
+  const delta={get accuracy(){return ++deltaReads===1?1:-100;}};
+  const result=enumerateBuilds({
+   base:sourceBase,groups:[[opt('gain',delta,{})]],evaluate,minAccuracy:2,pruneUnreachable
+  });
+  assert.equal(result.status,'optimal');
+  assert.equal(result.best.state.accuracy,2);
+  assert.equal(baseReads,1);
+  assert.equal(deltaReads,1);
+ }
+});
