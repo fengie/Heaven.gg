@@ -31,10 +31,53 @@ function searchResourceEntries(value,invalid){
      !Number.isSafeInteger(n)||n<0||n>1_000_000_000_000)invalid();
  return entries;
 }
+// Only prune with provable, independently attainable upper/lower bounds.
+// Safe-integer stat arithmetic avoids floating-point reassociation at a
+// feasibility threshold. Fractional/unsafe dimensions remain exhaustive.
+function suffixReachability(base,domain,constraints,resourceCount){
+ const size=domain.length;
+ // Do not hide a potential nonfinite accumulated stat by pruning a branch.
+ // This generous envelope makes every possible intermediate sum finite.
+ const magnitudeLimit=Number.MAX_VALUE/128;
+ if(Object.entries(base).some(([k,n])=>statKeys.has(k)&&Math.abs(n)>magnitudeLimit)||
+    domain.some(g=>g.some(opt=>Object.values(opt.delta).some(n=>Math.abs(n)>magnitudeLimit))))return null;
+ const statBounds=[];
+ for(const [key,minimum] of constraints){
+  const initial=base[key]??0;
+  if(!Number.isSafeInteger(initial)||!Number.isSafeInteger(minimum))continue;
+  let envelope=Math.abs(initial),usable=true;
+  const upper=new Array(size+1).fill(0);
+  for(let i=size-1;i>=0;i--){
+   let largest=-Infinity,maxAbs=0;
+   for(const opt of domain[i]){
+    const value=opt.delta[key]??0;
+    if(!Number.isSafeInteger(value)){usable=false;break;}
+    largest=Math.max(largest,value);maxAbs=Math.max(maxAbs,Math.abs(value));
+   }
+   if(!usable)break;
+   envelope+=maxAbs;
+   if(!Number.isSafeInteger(envelope)){usable=false;break;}
+   upper[i]=upper[i+1]+largest;
+  }
+  if(usable)statBounds.push({key,minimum,upper});
+ }
+ // Each option's cost is nonnegative and <= 1e12, with <=64 groups.
+ // Independent coordinate minima can underestimate the joint cost, but
+ // cannot rule out any affordable combination.
+ const costs=Array.from({length:size+1},()=>new Array(resourceCount).fill(0));
+ for(let i=size-1;i>=0;i--){
+  for(let j=0;j<resourceCount;j++){
+   let least=Infinity;
+   for(const opt of domain[i])least=Math.min(least,opt.cost[j]);
+   costs[i][j]=costs[i+1][j]+least;
+  }
+ }
+ return {statBounds,costs};
+}
 // The caller supplies a complete legal domain of mutually exclusive option
 // groups and a conditional evaluator. A budget constrains declared deterministic
 // acquisition costs, not uncertain reroll prices. No budget means theoretical.
-export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},budget,maxEvaluations=100000,maxVisited=1000000,topK=1}){
+export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},budget,maxEvaluations=100000,maxVisited=1000000,topK=1,pruneUnreachable=false}){
  const invalid=()=>{throw Error('invalid search domain');};
  if(!validRecord(base)||Object.entries(base).some(([key,n])=>statKeys.has(key)&&!finite(n))||
     !Array.isArray(groups)||groups.length>64||
@@ -43,14 +86,14 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
     !Number.isSafeInteger(maxEvaluations)||maxEvaluations<1||
     !Number.isSafeInteger(maxVisited)||maxVisited<1||maxVisited>1000000||
     !Number.isSafeInteger(topK)||topK<1||topK>50||
-    !finite(minAccuracy)||minAccuracy<0||typeof evaluate!=='function'||!validRecord(minStats))invalid();
+    !finite(minAccuracy)||minAccuracy<0||typeof evaluate!=='function'||!validRecord(minStats)||typeof pruneUnreachable!=='boolean')invalid();
  const constraints=new Map([['accuracy',minAccuracy]]);
  for(const [key,n] of Object.entries(minStats)){
   if(!statKeys.has(key)||!finite(n)||n<0)invalid();
   constraints.set(key,Math.max(constraints.get(key)??0,n));
  }
  const budgeted=budget!==undefined,unknown=reason=>({
-  best:null,alternatives:[],evaluated:0,visited:0,pruned:0,exact:false,status:'unknown',
+  best:null,alternatives:[],evaluated:0,visited:0,pruned:0,reachabilityPruned:0,exact:false,status:'unknown',
   reason,scenarioOnly:true,canPurchase:false,acquisitionBudgeted:budgeted
  });
  const balances=new Map(budgeted&&budget!==null?searchResourceEntries(budget,invalid):[]);
@@ -82,7 +125,8 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
  if(missing)return unknown(missing);
  const keys=[...resources].sort(compare),initial=keys.map(key=>balances.get(key)??0);
  for(const group of domain)for(const opt of group)opt.cost=keys.map(key=>opt.cost.get(key)??0);
- let evaluated=0,visited=0,pruned=0,exact=true;
+ const reachability=pruneUnreachable?suffixReachability(base,domain,constraints,keys.length):null;
+ let evaluated=0,visited=0,pruned=0,reachabilityPruned=0,exact=true;
  const ids=[],alternatives=[];
  function remember(state,available){
   const score=evaluate(state);
@@ -98,6 +142,12 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
  function visit(i,state,available){
   if(visited>=maxVisited){exact=false;return false;}
   visited++;
+  if(reachability&&(
+   reachability.statBounds.some(({key,minimum,upper})=>(state[key]??0)+upper[i]<minimum)||
+   reachability.costs[i].some((minimum,j)=>minimum>available[j])
+  )){
+   pruned++;reachabilityPruned++;return true;
+  }
   if(i===domain.length){
    if(evaluated>=maxEvaluations){exact=false;return false;}
    evaluated++;
@@ -117,7 +167,7 @@ export function enumerateBuilds({base,groups,evaluate,minAccuracy=0,minStats={},
  }
  visit(0,{...base},initial);
  const best=alternatives[0]??null;
- return {best,alternatives,evaluated,visited,pruned,exact,
+ return {best,alternatives,evaluated,visited,pruned,reachabilityPruned,exact,
   status:exact?(best?'optimal':'infeasible'):(best?'bounded-candidate':'search-incomplete'),
   scenarioOnly:true,canPurchase:false,acquisitionBudgeted:budgeted};
 }
