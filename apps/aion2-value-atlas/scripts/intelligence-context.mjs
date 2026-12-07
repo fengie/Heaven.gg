@@ -301,9 +301,13 @@ function optimize(rows,totals,goal,encounter,preserveAccuracy,maxEvaluations){
   if(gain>best.gain+1e-9||Math.abs(gain-best.gain)<=1e-9&&changes.length<best.changes.length)best={changes,delta,gain};}
  for(const r of options)consider([r],r.delta);
  outer:for(let i=0;i<options.length;i++)for(let j=i+1;j<options.length;j++){if(options[i].slotPos===options[j].slotPos)continue;if(pairEvaluated>=maxEvaluations){pairComplete=false;break outer;}pairEvaluated++;consider([options[i],options[j]],plus(options[i].delta,options[j].delta));}
- const result=domain.length>64?{evaluated:0,exact:false,best:null}:domain.length?enumerateBuilds({base,groups:domain,evaluate:score,minAccuracy:0,maxEvaluations}):{evaluated:0,exact:true,best:null};
+ const noTraversal={evaluated:0,visited:0,pruned:0,reachabilityPruned:0,best:null};
+ const result=domain.length>64?{...noTraversal,exact:false}:domain.length?enumerateBuilds({base,groups:domain,evaluate:score,minAccuracy:0,maxEvaluations,pruneUnreachable:true}):{...noTraversal,exact:true};
  if(result.best){const changes=result.best.ids.map(id=>byId.get(id)).filter(Boolean);const delta=changes.reduce((d,r)=>plus(d,r.delta),{});consider(changes,delta);}
- return {best,search:{exact:result.exact,pairComplete,evaluated:result.evaluated,pairEvaluated,slots:domain.length,modeledOptions:options.length}};
+ return {best,search:{...searchCounts(result),pairComplete,pairEvaluated,slots:domain.length,modeledOptions:options.length}};
+}
+function searchCounts({exact,evaluated,visited,pruned,reachabilityPruned}){
+ return {exact,evaluated,visited,pruned,reachabilityPruned};
 }
 export const MAX_CONFIRMED_COSTS=24;
 export function compareConfirmedBuild(data,costs,{goal,encounter}){
@@ -317,10 +321,11 @@ export function compareConfirmedBuild(data,costs,{goal,encounter}){
  const {options,domain,base,score}=buildSearchInputs(selected,totals,goal,encounter,true,costs);
  if(options.length!==selected.length)return {status:'objective-unavailable'};
  const budget=Object.fromEntries(currency.map(key=>[key,resources[key].low]));
- const result=enumerateBuilds({base,groups:domain,evaluate:score,budget,maxEvaluations:20000,maxVisited:50000});
- if(!result.best||result.best.score<=1e-9)return {status:result.exact?'keep':'incomplete'};
+ const result=enumerateBuilds({base,groups:domain,evaluate:score,budget,maxEvaluations:20000,maxVisited:50000,pruneUnreachable:true});
+ const search=searchCounts(result);
+ if(!result.best||result.best.score<=1e-9)return {status:result.exact?'keep':'incomplete',search};
  const changes=result.best.ids.flatMap(id=>selected.filter(row=>row.id===id));
- return {status:'plan',changes,cost:result.best.cost,gain:result.best.score,accuracyDelta:result.best.state.accuracy,exact:result.exact};
+ return {status:'plan',changes,cost:result.best.cost,gain:result.best.score,accuracyDelta:result.best.state.accuracy,exact:result.exact,search};
 }
 export function analyzeProgression(snapshot,{wallet=null,catalog=null,preferences={},actionPreferences=new Map(),sort='recommended',goal='hit',encounter='transcendence',preserveAccuracy=true,now=Date.now(),maxEvaluations=20000}={}){
  if(!own(GOALS,goal)||!own(encounters,encounter)||!Number.isSafeInteger(maxEvaluations)||maxEvaluations<1||maxEvaluations>100000)throw Error('Invalid comparison settings');
