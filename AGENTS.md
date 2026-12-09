@@ -1,5 +1,7 @@
 # Agent instructions — Heaven.gg (game research and product implementation)
 
+**Native-first agent entry.** Follow the [current Toolbox connector-only entry](https://github.com/fengie/heaven-toolbox/blob/main/tools/app-platform/CONNECTOR_SOURCE_ENTRY.md) and [native owner route](https://github.com/fengie/heaven-toolbox/blob/main/tools/agent-control/NATIVE_PR_PUBLISHING.md). Private Heaven plugins are not required for native repository work or GitHub-only receiving-agent verification. Do not install, update, publish or repair them solely because they are absent or stale. Use them only for an explicitly required adapter or authorized legacy rollback. Verify actual native managed/host capabilities and their authority separately. Preserve product-specific integrations and reviewed capability pins.
+
 Canonical repository: `fengie/Heaven.gg@main`. This repository owns the **AION 2 / Atreia Atlas** and **Celtic Heroes** products, their product-specific research, designs, evidence, data, source, tests, decisions and implementation. It is not a scratchpad for generic agent-platform development.
 
 Before work, verify the live target repository, current branches/PRs and ownership; read the current `fengie/heaven-toolbox@main` `AGENTS.md`, `GLOBAL_GIT_DIRECTIVE.md` and applicable shared training. Higher-priority policies and the user's current explicit instructions prevail. Do not rely on stale snapshots as live market facts.
