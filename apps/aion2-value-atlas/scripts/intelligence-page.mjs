@@ -263,11 +263,38 @@ function renderConfirmedBuild(data){
   node('small',plan.exact?'Best result among your confirmed choices for this objective.':'Best result found before the search limit.'),
   node('small',searchWorkText(plan.search)));
 }
-budgetChoice.addEventListener('change',()=>{
- budgetBound.value='';
- budgetMarket.value='';
+function showSelectedCost(){
+ const cost=confirmedCosts.get(budgetChoice.value);
+ budgetBound.value=cost?.boundKina??'';
+ budgetMarket.value=cost?.marketKina??'';
  budgetConfirmed.checked=false;
-});
+}
+budgetChoice.addEventListener('change',showSelectedCost);
+
+function addGearCostButton(container,change){
+ if(budgetChoice.disabled||!gearChoices.has(change.id))return;
+ const button=node('button','Enter cost');
+ button.type='button';
+ button.setAttribute('aria-label','Enter cost for '+change.title);
+ button.addEventListener('click',()=>{
+  if(budgetChoice.disabled||!gearChoices.has(change.id))return;
+  if(budgetChoice.value!==change.id){
+   budgetChoice.value=change.id;
+   showSelectedCost();
+  }
+  budgetBound.focus();
+ });
+ container.append(' ',button);
+}
+function conditionalChangesList(changes){
+ const list=node('ul');
+ for(const change of changes){
+  const item=node('li',change.title);
+  addGearCostButton(item,change);
+  list.append(item);
+ }
+ return list;
+}
 for(const input of [budgetBound,budgetMarket]){
  input.addEventListener('input',()=>{budgetConfirmed.checked=false;});
 }
@@ -351,14 +378,14 @@ function render(){
  renderConfirmedBuild(data);
  byId('source-context').textContent=snapshot?`${data.matchingItems} equipped items matched a reference (${data.importedMatchingItems} exact-item imported; remaining matches use ${REFERENCE_VERSION}). ${catalog?'Imported source version '+catalog.version+'; current legality unverified. ':''}Aggregate inputs available: ${Object.keys(data.totals).join(', ')||'none'}. Hit index assumes unchanged rotation/defense, no forced crit, and no raw accuracy loss. Raw objectives compare explicit line values, not actual DPS. Derived attribute contributions below are not complete aggregate combat stats.`:'Reference model activates after character import.';
  const plan=byId('best-plan');plan.replaceChildren();
- if(data.best?.changes.length){plan.append(node('strong',`Best conditional ${GOALS[byId('objective').value]} combination: ${gainText(data.best.gain)}`));const ul=node('ul');for(const r of data.best.changes)ul.append(node('li',r.title));plan.append(ul,node('small',`${data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(data.search)}; one line per item, selected reference stats only. Net raw Accuracy ${(data.best.delta.accuracy??0)>=0?'+':''}${data.best.delta.accuracy??0}. Legality, cost and actual performance unverified.`));}
+ if(data.best?.changes.length){plan.append(node('strong',`Best conditional ${GOALS[byId('objective').value]} combination: ${gainText(data.best.gain)}`),conditionalChangesList(data.best.changes),node('small',`${data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(data.search)}; one line per item, selected reference stats only. Net raw Accuracy ${(data.best.delta.accuracy??0)>=0?'+':''}${data.best.delta.accuracy??0}. Legality, cost and actual performance unverified.`));}
  else plan.append(node('strong',snapshot?'No supported positive change in this reference domain.':'Select a character to compare coordinated changes.'),node('small',snapshot?'Try a raw stat objective if aggregate inputs are missing. This is not evidence that your current build is optimal.':''));
  if(data.search&&!data.best?.changes.length)plan.append(node('small',
   (data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal')+' · '+searchWorkText(data.search)));
  const preferred=byId('preferred-plan');preferred.replaceChildren();preferred.hidden=!data.preferredPlan;
  if(data.preferredPlan){
   const choice=data.preferredPlan;
-  if(choice.best.changes.length){preferred.append(node('strong',`Preference-aware conditional combination: ${gainText(choice.best.gain)}`));const ul=node('ul');for(const r of choice.best.changes)ul.append(node('li',r.title));preferred.append(ul);}
+  if(choice.best.changes.length){preferred.append(node('strong',`Preference-aware conditional combination: ${gainText(choice.best.gain)}`),conditionalChangesList(choice.best.changes));}
   else preferred.append(node('strong','No positive conditional plan without disliked actions in the searched domain.'));
   preferred.append(node('small',`${choice.excluded} disliked reference actions excluded from this alternative only. ${choice.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(choice.search)}. Costs, legality and actual performance remain unverified.`));
  }
@@ -371,6 +398,7 @@ function render(){
    choice.addEventListener('change',()=>setActionPreference(r,choice.value));action.append(node('small','Activity preference: '+r.preference),choice);if(focusActionKey===r.preferenceKey)restoreFocus=choice;
   }
   const costs=node('td',costText(r.cost));costs.append(node('small','Time: '+(Number.isFinite(r.minutes)&&r.minutes>=0?fmt(r.minutes)+' min':'Unknown')));
+  addGearCostButton(costs,r);
   tr.append(action,node('td',gainText(r.gain)),costs);
   const status=node('td',r.status==='unknown'?'Conditional / unknown':r.status==='blocked'&&r.delta?'Needs coordinated swap':r.status);status.className=r.status;tr.append(status);table.append(tr);
  }if(!rows.length){const tr=node('tr'),td=node('td',snapshot?'No verified candidates for the loaded data.':'Choose a character to begin.');td.colSpan=5;tr.append(td);table.append(tr);}byId('ledger').replaceChildren(table);focusActionKey=null;restoreFocus?.focus({preventScroll:true});

@@ -93,11 +93,17 @@ export async function checkIntelligence(browser,baseUrl){
   const boundCost=page.getByLabel('Bound Kina cost');
   const tradableCost=page.getByLabel('Tradable Kina cost');
   const confirmed=page.getByLabel('I verified the exact change and full cost in game');
-  await gearChange.selectOption('reference:1:0:critBonus');
+  const chooseShoulder=page.locator('#best-plan').getByRole('button',{name:/Enter cost for Shoulder/});
+  await chooseShoulder.click();
+  assert.equal(await gearChange.inputValue(),'reference:1:0:critBonus');
+  assert.equal(await boundCost.evaluate(input=>input===document.activeElement),true);
+  assert.equal(await confirmed.isChecked(),false);
+  assert.equal(await page.locator('#budget-costs li').count(),0,'opening cost entry must not confirm a quote');
   await boundCost.fill('1000');await tradableCost.fill('200');await confirmed.check();
   await boundCost.fill('1001');assert.equal(await confirmed.isChecked(),false,'a price edit needs a new confirmation');
   await confirmed.check();
-  await gearChange.selectOption('reference:2:0:accuracy');
+  await page.locator('#ledger tr[data-action-id="reference:2:0:accuracy"]').getByRole('button',{name:/Enter cost for Shoes/}).click();
+  assert.equal(await gearChange.inputValue(),'reference:2:0:accuracy');
   assert.equal(await boundCost.inputValue(),'','changing the gear choice must clear the prior item cost');
   assert.equal(await tradableCost.inputValue(),'');assert.equal(await confirmed.isChecked(),false);
   async function confirmGearCost(id,bound,tradable){
@@ -112,6 +118,10 @@ export async function checkIntelligence(browser,baseUrl){
   assert.match(paired,/Shoulder: Accuracy 31/);
   assert.match(paired,/Shoes: Critical Hit 26/);
   assert.match(paired,/5,000 bound \+ 200 tradable Kina/);
+  await chooseShoulder.click();
+  assert.equal(await boundCost.inputValue(),'1000','reopen the confirmed cost for this exact gear change');
+  assert.equal(await tradableCost.inputValue(),'200');
+  assert.equal(await confirmed.isChecked(),false,'editing a saved cost still requires explicit confirmation');
   assert.match(await confirmGearCost('reference:2:0:accuracy',4001,0),/Keep the observed build/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4000,0),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:1:0:critBonus',1000,201),/Keep the observed build/);
