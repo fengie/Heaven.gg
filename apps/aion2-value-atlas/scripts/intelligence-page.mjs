@@ -246,6 +246,10 @@ function renderConfirmedBuild(data){
  }
  for(const [id,cost] of confirmedCosts){
   const title=gearChoices.get(id),row=node('li',title+' · '+confirmedCostText(cost)+' ');
+  const edit=node('button','Edit');
+  edit.type='button';
+  edit.setAttribute('aria-label','Edit cost for '+title);
+  edit.addEventListener('click',()=>openGearCost(id));
   const remove=node('button','Remove');
   remove.type='button';
   remove.setAttribute('aria-label','Remove cost for '+title);
@@ -253,8 +257,9 @@ function renderConfirmedBuild(data){
    confirmedCosts.delete(id);
    if(budgetChoice.value===id)showSelectedCost();
    renderConfirmedBuild(analysis());
+   budgetChoice.focus();
   });
-  row.append(remove);
+  row.append(edit,' ',remove);
   saved.append(row);
  }
  const plan=compareConfirmedBuild(data,confirmedCosts,{goal:byId('objective').value,encounter:byId('encounter').value});
@@ -278,19 +283,20 @@ function showSelectedCost(){
 }
 budgetChoice.addEventListener('change',showSelectedCost);
 
+function openGearCost(id){
+ if(budgetChoice.disabled||!gearChoices.has(id))return;
+ if(budgetChoice.value!==id){
+  budgetChoice.value=id;
+  showSelectedCost();
+ }
+ budgetBound.focus();
+}
 function addGearCostButton(container,change){
  if(budgetChoice.disabled||!gearChoices.has(change.id))return;
  const button=node('button','Enter cost');
  button.type='button';
  button.setAttribute('aria-label','Enter cost for '+change.title);
- button.addEventListener('click',()=>{
-  if(budgetChoice.disabled||!gearChoices.has(change.id))return;
-  if(budgetChoice.value!==change.id){
-   budgetChoice.value=change.id;
-   showSelectedCost();
-  }
-  budgetBound.focus();
- });
+ button.addEventListener('click',()=>openGearCost(change.id));
  container.append(' ',button);
 }
 function conditionalChangesList(changes){
