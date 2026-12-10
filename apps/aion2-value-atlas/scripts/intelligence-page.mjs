@@ -249,7 +249,11 @@ function renderConfirmedBuild(data){
   const remove=node('button','Remove');
   remove.type='button';
   remove.setAttribute('aria-label','Remove cost for '+title);
-  remove.addEventListener('click',()=>{confirmedCosts.delete(id);renderConfirmedBuild(analysis());});
+  remove.addEventListener('click',()=>{
+   confirmedCosts.delete(id);
+   if(budgetChoice.value===id)showSelectedCost();
+   renderConfirmedBuild(analysis());
+  });
   row.append(remove);
   saved.append(row);
  }

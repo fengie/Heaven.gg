@@ -123,6 +123,15 @@ export async function checkIntelligence(browser,baseUrl){
   assert.equal(await boundCost.inputValue(),'1000','reopen the confirmed cost for this exact gear change');
   assert.equal(await tradableCost.inputValue(),'200');
   assert.equal(await confirmed.isChecked(),false,'editing a saved cost still requires explicit confirmation');
+  await confirmed.check();
+  await page.getByRole('button',{name:/Remove cost for Shoulder/}).click();
+  assert.equal(await gearChange.inputValue(),'reference:1:0:critBonus');
+  assert.equal(await boundCost.inputValue(),'','removing the open quote clears its saved amount');
+  assert.equal(await tradableCost.inputValue(),'');
+  assert.equal(await confirmed.isChecked(),false,'removing a quote invalidates its confirmation');
+  assert.equal(await page.locator('#budget-costs li').count(),1);
+  assert.match(await page.locator('#budget-costs').innerText(),/Shoes/);
+  assert.match(await confirmGearCost('reference:1:0:critBonus',1000,200),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4001,0),/Keep the observed build/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4000,0),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:1:0:critBonus',1000,201),/Keep the observed build/);
