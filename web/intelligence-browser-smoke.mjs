@@ -1,6 +1,7 @@
 // Exercise the actual built/served page and module imports with synthetic provider responses.
 // This is not a live NCSOFT transport, CORS, character ownership or wallet-access test.
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 export async function checkIntelligence(browser,baseUrl){
  const context=await browser.newContext({viewport:{width:1280,height:850},locale:'en-US'});
  try{
@@ -178,6 +179,35 @@ export async function checkIntelligence(browser,baseUrl){
   await page.waitForFunction(()=>document.querySelector('#coverage').textContent.includes('Imported historical observation'));
   assert.equal(await page.locator('#name').innerText(),'Fixture');
   assert.equal(requests.length,beforeImport);
+  // Release the older read while the newer selection is still pending.
+  // Completing a read must not determine which file owns the planner state.
+  const originalPack=JSON.parse(await readFile(localFile,'utf8'));
+  const packs=Object.fromEntries([
+   ['older-observation.json','Older fixture'],['latest-observation.json','Latest fixture']
+  ].map(([file,name])=>[file,JSON.stringify({...originalPack,snapshot:{...originalPack.snapshot,name}})]));
+  await page.evaluate(packs=>{
+   const original=File.prototype.text;
+   window.releaseObservationReads={};
+   File.prototype.text=function(){
+    if(!Object.hasOwn(packs,this.name))return original.call(this);
+    return new Promise(resolve=>{window.releaseObservationReads[this.name]=()=>resolve(packs[this.name]);});
+   };
+  },packs);
+  const observationInput=page.locator('#import-observation');
+  for(const name of Object.keys(packs)){
+   await observationInput.setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(packs[name])});
+   await page.waitForFunction(file=>typeof window.releaseObservationReads[file]==='function',name);
+  }
+  await page.evaluate(async ()=>{
+   window.releaseObservationReads['older-observation.json']();
+   await Promise.resolve();
+  });
+  assert.equal(await page.locator('#name').innerText(),'Fixture','a superseded import must not briefly replace the current gear');
+  await page.evaluate(()=>window.releaseObservationReads['latest-observation.json']());
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Latest fixture');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Latest fixture');
+  assert.equal(requests.length,beforeImport,'overlapping local imports must not fetch a character');
   await page.locator('#forget').click();
   // Companion-shaped armory bundle and explicit actor/encounter selection, all offline.
   const raw={info:{profile:{characterId:'fixture=',serverId:1101,characterName:'Fixture'},stat:{statList:[{type:'ItemLevel',value:2800},{name:'Might',value:100,statSecondList:['Attack increase +1.4%']}]},daevanion:{boardList:[{id:1,openNodeCount:1,totalNodeCount:2}]}},equipment:{equipment:{equipmentList:[{id:101,slotPos:1,name:'Shoulder'}]},skill:{skillList:[]}},daevanion:{1:{nodeList:[{boardId:1,nodeId:1,type:'Stat',open:1},{boardId:1,nodeId:2,type:'Stat',open:0}]}}};

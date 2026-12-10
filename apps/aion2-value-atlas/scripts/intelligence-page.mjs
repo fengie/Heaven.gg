@@ -14,6 +14,7 @@ let history=null,directory=null,directoryPending=null;
 let wallet=null,catalog=null,snapshotMode='live',analysisCache=null,lastError='',walletTimer=null;
 for(const [value,label] of Object.entries(GOALS)){const o=node('option',label);o.value=value;byId('objective').append(o);}
 let selected=null,snapshot=null,pending=null,generation=0,searchPage=1,searchTerm=null;
+let observationReadVersion=0;
 function read(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
 function store(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));}catch{/* browser storage can be disabled */}}
 let prefs=read(preferenceKey);if(!prefs||typeof prefs!=='object'||Array.isArray(prefs))prefs={};
@@ -149,10 +150,12 @@ function applyObservation(pack){
 }
 async function importObservation(file){
  if(!file)return;
- const started=generation;
+ const started=generation,version=++observationReadVersion;
+ const isLatest=()=>generation===started&&observationReadVersion===version;
  try{
   if(file.size>(file.name.toLowerCase().endsWith('.har')?12_000_000:2_000_000))throw Error('File exceeds the local import size limit (12 MB for HAR; 2 MB for JSON)');
-  const data=JSON.parse(await file.text());if(generation!==started)return;
+  const contents=await file.text();if(!isLatest())return;
+  const data=JSON.parse(contents);
   if(data?.schema==='heaven-gg/aion2-item-reference/v1'){
    if(!snapshot)throw Error('Load a character before importing item references');
    const next=normalizeReferenceCatalog(data,snapshot.key.region);
@@ -171,7 +174,7 @@ async function importObservation(file){
    if(!selected&&!window.confirm('Import '+imported.name+' on server '+key.serverId+' in '+key.region+'? Confirm this is your selected character and region.'))return;
    applyObservation(createObservationPack(imported,{catalog:sameCharacter(selected?.key,key)?catalog:null}));
   }else applyObservation(normalizeObservationPack(data));
- }catch(e){if(generation===started)say('Import failed: '+String(e.message),'error');}
+ }catch(e){if(isLatest())say('Import failed: '+String(e.message),'error');}
 }
 function exportObservation(){
  if(!snapshot)return;
