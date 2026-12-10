@@ -119,6 +119,7 @@ export async function checkIntelligence(browser,baseUrl){
   assert.match(paired,/Shoulder: Accuracy 31/);
   assert.match(paired,/Shoes: Critical Hit 26/);
   assert.match(paired,/5,000 bound \+ 200 tradable Kina/);
+  assert.match(paired,/Remaining: 0 bound \+ 0 tradable Kina/);
   const editShoulder=page.getByRole('button',{name:/Edit cost for Shoulder/});
   assert.equal(await editShoulder.count(),1,'each confirmed quote can be edited from its saved row');
   await editShoulder.focus();
@@ -139,8 +140,14 @@ export async function checkIntelligence(browser,baseUrl){
   assert.match(await page.locator('#budget-costs').innerText(),/Shoes/);
   assert.match(await confirmGearCost('reference:1:0:critBonus',1000,200),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4001,0),/Keep the observed build/);
+  assert.doesNotMatch(await page.locator('#budget-costs').innerText(),/Short by/);
+  assert.match(await confirmGearCost('reference:2:0:accuracy',5001,0),/Keep the observed build/);
+  assert.match(await page.locator('#budget-costs li').filter({hasText:'Shoes'}).innerText(),/Short by 1 bound Kina/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4000,0),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:1:0:critBonus',1000,201),/Keep the observed build/);
+  assert.match(await page.locator('#budget-costs li').filter({hasText:'Shoulder'}).innerText(),/Short by 1 tradable Kina/);
+  await confirmGearCost('reference:1:0:critBonus',900,185);
+  assert.match(await budgetPlan.innerText(),/Remaining: 100 bound \+ 15 tradable Kina/);
   assert.equal(requests.length,count,'budgeted comparison must not query the provider');
   await page.locator('#refresh').click();assert.equal(await page.locator('#wallet').innerText(),'Unknown');
   assert.doesNotMatch(await budgetPlan.innerText(),/12\.84 pp/);

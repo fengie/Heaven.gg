@@ -246,6 +246,12 @@ function renderConfirmedBuild(data){
  }
  for(const [id,cost] of confirmedCosts){
   const title=gearChoices.get(id),row=node('li',title+' · '+confirmedCostText(cost)+' ');
+  const shortfalls=[];
+  for(const [key,label] of [['boundKina','bound'],['marketKina','tradable']]){
+   const balance=data.resources[key]?.low;
+   if(Number.isSafeInteger(balance)&&cost[key]>balance)shortfalls.push(fmt(cost[key]-balance)+' '+label+' Kina');
+  }
+  if(shortfalls.length)row.append(node('small','Short by '+shortfalls.join(' and ')+'. '));
   const edit=node('button','Edit');
   edit.type='button';
   edit.setAttribute('aria-label','Edit cost for '+title);
@@ -270,8 +276,11 @@ function renderConfirmedBuild(data){
  }
  const list=node('ul');
  for(const change of plan.changes)list.append(node('li',change.title));
+ const remaining={boundKina:data.resources.boundKina.low-plan.cost.boundKina,
+  marketKina:data.resources.marketKina.low-plan.cost.marketKina};
  result.replaceChildren(node('strong','Budgeted comparison · '+gainText(plan.gain)),list,
   node('p','Net raw Accuracy '+fmt(plan.accuracyDelta)+' · Confirmed cost: '+confirmedCostText(plan.cost)),
+  node('p','Remaining: '+confirmedCostText(remaining)),
   node('small',plan.exact?'Best result among your confirmed choices for this objective.':'Best result found before the search limit.'),
   node('small',searchWorkText(plan.search)));
 }
