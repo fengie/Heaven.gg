@@ -74,6 +74,20 @@ export async function checkIntelligence(browser,baseUrl){
   await page.getByRole('button',{name:'Fixture · Siel · nae · level 45'}).click();
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Published character data checked'),{},{timeout:25000});
   assert.equal(await page.locator('#il').innerText(),'2,800');assert.equal(await page.locator('#wallet').innerText(),'Unknown');assert.equal(searchServers[0],'1101');
+  // Changing the server invalidates an in-flight search, including its errors.
+  const searchUrl=/\/aion2global\/search\/v2\/character\?/;
+  const delayedSearch=async route=>{ if(new URL(route.request().url()).searchParams.get('serverId')!=='1101')await route.fallback(); };
+  await page.route(searchUrl,delayedSearch);
+  const requested=page.waitForRequest(request=>searchUrl.test(request.url()));
+  await page.getByRole('button',{name:'Find character'}).click();
+  const obsolete=await requested;
+  const cancelled=page.waitForEvent('requestfailed',{predicate:request=>request===obsolete,timeout:4000});
+  await page.locator('#server-filter').selectOption('2101');
+  await cancelled;
+  assert.doesNotMatch(await page.locator('#status').innerText(),/Searching|denied/i);
+  assert.equal(await page.locator('#results button').count(),0);
+  await page.unroute(searchUrl,delayedSearch);
+  await page.locator('#server-filter').selectOption('1101');
   assert.match(await page.locator('#facts').textContent(),/Critical Damage Boost: 0%/);
   await page.locator('#objective').selectOption('critBonus');const plan=await page.locator('#best-plan').innerText();
   assert.match(plan,/12\.84 pp/);assert.match(plan,/Shoulder: Accuracy 31/);assert.match(plan,/Shoes: Critical Hit 26/);assert.match(plan,/Net raw Accuracy \+16/);
