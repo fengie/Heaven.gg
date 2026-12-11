@@ -14,6 +14,7 @@ let history=null,directory=null,directoryPending=null;
 let wallet=null,catalog=null,snapshotMode='live',analysisCache=null,lastError='',walletTimer=null;
 for(const [value,label] of Object.entries(GOALS)){const o=node('option',label);o.value=value;byId('objective').append(o);}
 let selected=null,snapshot=null,pending=null,generation=0,searchPage=1,searchTerm=null;
+let pendingNameSearch=null;
 let observationReadVersion=0;
 function read(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
 function store(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));}catch{/* browser storage can be disabled */}}
@@ -465,16 +466,23 @@ async function search(page=1){
  }
  const serverId=byId('server-filter').value||null;
  searchTerm={name,region,serverId};searchPage=page;const task=start();byId('results').replaceChildren();say('Searching the selected region…');
+ pendingNameSearch=task;
  try{const result=await client.search(name,region,{page,serverId,signal:task.signal});if(!isCurrent(task)||byId('region').value!==region||(byId('server-filter').value||null)!==serverId)return;
   const f=document.createDocumentFragment();for(const row of result.rows){const b=node('button',`${row.name} · ${row.serverName||row.key.serverId} · ${row.key.region} · level ${fmt(row.level)}`);b.type='button';b.addEventListener('click',()=>choose(row));f.append(b);}if(result.hasMore&&page<10){const more=node('button','Next search page');more.type='button';more.addEventListener('click',()=>{if(byId('character-name').value.trim()===searchTerm?.name&&byId('region').value===searchTerm.region&&(byId('server-filter').value||null)===searchTerm.serverId)void search(searchPage+1);});f.append(more);}byId('results').replaceChildren(f);say(result.rows.length?'Select the matching character and server.':'No matches on this page.');
- }catch(e){if(isCurrent(task))showArmoryFailure(e);}finally{if(isCurrent(task)){finish(task);render();}}
+ }catch(e){if(isCurrent(task))showArmoryFailure(e);}finally{if(pendingNameSearch===task)pendingNameSearch=null;if(isCurrent(task)){finish(task);render();}}
 }
 byId('search-form').addEventListener('submit',event=>{event.preventDefault();void search();});
 byId('region').addEventListener('change',()=>{byId('official-armory-link').href='https://aion2.plaync.com/en-us/characters/index?region='+encodeURIComponent(byId('region').value);});
 byId('official-armory-link').addEventListener('click',()=>{byId('official-import-help').open=true;});
 byId('load-servers').addEventListener('click',()=>void loadDirectory());
 byId('region').addEventListener('change',()=>{pending?.abort();generation++;pending=null;byId('results').replaceChildren();resetDirectory();render();void loadDirectory();});
-byId('server-filter').addEventListener('change',()=>{byId('results').replaceChildren();});
+byId('server-filter').addEventListener('change',()=>{
+ byId('results').replaceChildren();
+ if(!pendingNameSearch||!isCurrent(pendingNameSearch))return;
+ const task=pendingNameSearch;pendingNameSearch=null;
+ pending.abort();finish(task);
+ say('Server filter changed. Find character to search this server.');render();
+});
 byId('clear-history').addEventListener('click',()=>{clearHistory();renderHistory();});
 byId('export-history').addEventListener('click',exportHistory);
 byId('import-combat').addEventListener('change',e=>void importCombat(e.target.files?.[0]));
