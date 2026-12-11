@@ -294,7 +294,7 @@ budgetChoice.addEventListener('change',showSelectedCost);
 
 function openGearCost(id){
  if(budgetChoice.disabled||!gearChoices.has(id))return;
- if(budgetChoice.value!==id){
+ if(budgetChoice.value!==id||confirmedCosts.has(id)){
   budgetChoice.value=id;
   showSelectedCost();
  }

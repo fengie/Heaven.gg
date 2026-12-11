@@ -129,6 +129,13 @@ export async function checkIntelligence(browser,baseUrl){
   assert.equal(await boundCost.inputValue(),'1000','reopen the confirmed cost for this exact gear change');
   assert.equal(await tradableCost.inputValue(),'200');
   assert.equal(await confirmed.isChecked(),false,'editing a saved cost still requires explicit confirmation');
+  await boundCost.fill('1001');
+  await tradableCost.fill('201');
+  await confirmed.check();
+  await editShoulder.click();
+  assert.equal(await boundCost.inputValue(),'1000','reopening the same quote restores the saved bound amount');
+  assert.equal(await tradableCost.inputValue(),'200','reopening the same quote restores the saved tradable amount');
+  assert.equal(await confirmed.isChecked(),false,'reopening the same quote clears a confirmation for abandoned input');
   await confirmed.check();
   await page.getByRole('button',{name:/Remove cost for Shoulder/}).click();
   assert.equal(await gearChange.evaluate(input=>input===document.activeElement),true);
