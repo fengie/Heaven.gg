@@ -14,6 +14,7 @@ let history=null,directory=null,directoryPending=null;
 let wallet=null,catalog=null,snapshotMode='live',analysisCache=null,lastError='',walletTimer=null;
 for(const [value,label] of Object.entries(GOALS)){const o=node('option',label);o.value=value;byId('objective').append(o);}
 let selected=null,snapshot=null,pending=null,generation=0,searchPage=1,searchTerm=null;
+let observationReadVersion=0;
 function read(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
 function store(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));}catch{/* browser storage can be disabled */}}
 let prefs=read(preferenceKey);if(!prefs||typeof prefs!=='object'||Array.isArray(prefs))prefs={};
@@ -149,10 +150,12 @@ function applyObservation(pack){
 }
 async function importObservation(file){
  if(!file)return;
- const started=generation;
+ const started=generation,version=++observationReadVersion;
+ const isLatest=()=>generation===started&&observationReadVersion===version;
  try{
   if(file.size>(file.name.toLowerCase().endsWith('.har')?12_000_000:2_000_000))throw Error('File exceeds the local import size limit (12 MB for HAR; 2 MB for JSON)');
-  const data=JSON.parse(await file.text());if(generation!==started)return;
+  const contents=await file.text();if(!isLatest())return;
+  const data=JSON.parse(contents);
   if(data?.schema==='heaven-gg/aion2-item-reference/v1'){
    if(!snapshot)throw Error('Load a character before importing item references');
    const next=normalizeReferenceCatalog(data,snapshot.key.region);
@@ -171,7 +174,7 @@ async function importObservation(file){
    if(!selected&&!window.confirm('Import '+imported.name+' on server '+key.serverId+' in '+key.region+'? Confirm this is your selected character and region.'))return;
    applyObservation(createObservationPack(imported,{catalog:sameCharacter(selected?.key,key)?catalog:null}));
   }else applyObservation(normalizeObservationPack(data));
- }catch(e){if(generation===started)say('Import failed: '+String(e.message),'error');}
+ }catch(e){if(isLatest())say('Import failed: '+String(e.message),'error');}
 }
 function exportObservation(){
  if(!snapshot)return;
@@ -243,11 +246,26 @@ function renderConfirmedBuild(data){
  }
  for(const [id,cost] of confirmedCosts){
   const title=gearChoices.get(id),row=node('li',title+' · '+confirmedCostText(cost)+' ');
+  const shortfalls=[];
+  for(const [key,label] of [['boundKina','bound'],['marketKina','tradable']]){
+   const balance=data.resources[key]?.low;
+   if(Number.isSafeInteger(balance)&&cost[key]>balance)shortfalls.push(fmt(cost[key]-balance)+' '+label+' Kina');
+  }
+  if(shortfalls.length)row.append(node('small','Short by '+shortfalls.join(' and ')+'. '));
+  const edit=node('button','Edit');
+  edit.type='button';
+  edit.setAttribute('aria-label','Edit cost for '+title);
+  edit.addEventListener('click',()=>openGearCost(id));
   const remove=node('button','Remove');
   remove.type='button';
   remove.setAttribute('aria-label','Remove cost for '+title);
-  remove.addEventListener('click',()=>{confirmedCosts.delete(id);renderConfirmedBuild(analysis());});
-  row.append(remove);
+  remove.addEventListener('click',()=>{
+   confirmedCosts.delete(id);
+   if(budgetChoice.value===id)showSelectedCost();
+   renderConfirmedBuild(analysis());
+   budgetChoice.focus();
+  });
+  row.append(edit,' ',remove);
   saved.append(row);
  }
  const plan=compareConfirmedBuild(data,confirmedCosts,{goal:byId('objective').value,encounter:byId('encounter').value});
@@ -258,16 +276,47 @@ function renderConfirmedBuild(data){
  }
  const list=node('ul');
  for(const change of plan.changes)list.append(node('li',change.title));
+ const remaining={boundKina:data.resources.boundKina.low-plan.cost.boundKina,
+  marketKina:data.resources.marketKina.low-plan.cost.marketKina};
  result.replaceChildren(node('strong','Budgeted comparison · '+gainText(plan.gain)),list,
   node('p','Net raw Accuracy '+fmt(plan.accuracyDelta)+' · Confirmed cost: '+confirmedCostText(plan.cost)),
+  node('p','Remaining: '+confirmedCostText(remaining)),
   node('small',plan.exact?'Best result among your confirmed choices for this objective.':'Best result found before the search limit.'),
   node('small',searchWorkText(plan.search)));
 }
-budgetChoice.addEventListener('change',()=>{
- budgetBound.value='';
- budgetMarket.value='';
+function showSelectedCost(){
+ const cost=confirmedCosts.get(budgetChoice.value);
+ budgetBound.value=cost?.boundKina??'';
+ budgetMarket.value=cost?.marketKina??'';
  budgetConfirmed.checked=false;
-});
+}
+budgetChoice.addEventListener('change',showSelectedCost);
+
+function openGearCost(id){
+ if(budgetChoice.disabled||!gearChoices.has(id))return;
+ if(budgetChoice.value!==id||confirmedCosts.has(id)){
+  budgetChoice.value=id;
+  showSelectedCost();
+ }
+ budgetBound.focus();
+}
+function addGearCostButton(container,change){
+ if(budgetChoice.disabled||!gearChoices.has(change.id))return;
+ const button=node('button','Enter cost');
+ button.type='button';
+ button.setAttribute('aria-label','Enter cost for '+change.title);
+ button.addEventListener('click',()=>openGearCost(change.id));
+ container.append(' ',button);
+}
+function conditionalChangesList(changes){
+ const list=node('ul');
+ for(const change of changes){
+  const item=node('li',change.title);
+  addGearCostButton(item,change);
+  list.append(item);
+ }
+ return list;
+}
 for(const input of [budgetBound,budgetMarket]){
  input.addEventListener('input',()=>{budgetConfirmed.checked=false;});
 }
@@ -351,14 +400,14 @@ function render(){
  renderConfirmedBuild(data);
  byId('source-context').textContent=snapshot?`${data.matchingItems} equipped items matched a reference (${data.importedMatchingItems} exact-item imported; remaining matches use ${REFERENCE_VERSION}). ${catalog?'Imported source version '+catalog.version+'; current legality unverified. ':''}Aggregate inputs available: ${Object.keys(data.totals).join(', ')||'none'}. Hit index assumes unchanged rotation/defense, no forced crit, and no raw accuracy loss. Raw objectives compare explicit line values, not actual DPS. Derived attribute contributions below are not complete aggregate combat stats.`:'Reference model activates after character import.';
  const plan=byId('best-plan');plan.replaceChildren();
- if(data.best?.changes.length){plan.append(node('strong',`Best conditional ${GOALS[byId('objective').value]} combination: ${gainText(data.best.gain)}`));const ul=node('ul');for(const r of data.best.changes)ul.append(node('li',r.title));plan.append(ul,node('small',`${data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(data.search)}; one line per item, selected reference stats only. Net raw Accuracy ${(data.best.delta.accuracy??0)>=0?'+':''}${data.best.delta.accuracy??0}. Legality, cost and actual performance unverified.`));}
+ if(data.best?.changes.length){plan.append(node('strong',`Best conditional ${GOALS[byId('objective').value]} combination: ${gainText(data.best.gain)}`),conditionalChangesList(data.best.changes),node('small',`${data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(data.search)}; one line per item, selected reference stats only. Net raw Accuracy ${(data.best.delta.accuracy??0)>=0?'+':''}${data.best.delta.accuracy??0}. Legality, cost and actual performance unverified.`));}
  else plan.append(node('strong',snapshot?'No supported positive change in this reference domain.':'Select a character to compare coordinated changes.'),node('small',snapshot?'Try a raw stat objective if aggregate inputs are missing. This is not evidence that your current build is optimal.':''));
  if(data.search&&!data.best?.changes.length)plan.append(node('small',
   (data.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal')+' · '+searchWorkText(data.search)));
  const preferred=byId('preferred-plan');preferred.replaceChildren();preferred.hidden=!data.preferredPlan;
  if(data.preferredPlan){
   const choice=data.preferredPlan;
-  if(choice.best.changes.length){preferred.append(node('strong',`Preference-aware conditional combination: ${gainText(choice.best.gain)}`));const ul=node('ul');for(const r of choice.best.changes)ul.append(node('li',r.title));preferred.append(ul);}
+  if(choice.best.changes.length){preferred.append(node('strong',`Preference-aware conditional combination: ${gainText(choice.best.gain)}`),conditionalChangesList(choice.best.changes));}
   else preferred.append(node('strong','No positive conditional plan without disliked actions in the searched domain.'));
   preferred.append(node('small',`${choice.excluded} disliked reference actions excluded from this alternative only. ${choice.search.exact?'Exact within searched reference domain':'Bounded search; not proven optimal'} · ${searchWorkText(choice.search)}. Costs, legality and actual performance remain unverified.`));
  }
@@ -371,6 +420,7 @@ function render(){
    choice.addEventListener('change',()=>setActionPreference(r,choice.value));action.append(node('small','Activity preference: '+r.preference),choice);if(focusActionKey===r.preferenceKey)restoreFocus=choice;
   }
   const costs=node('td',costText(r.cost));costs.append(node('small','Time: '+(Number.isFinite(r.minutes)&&r.minutes>=0?fmt(r.minutes)+' min':'Unknown')));
+  addGearCostButton(costs,r);
   tr.append(action,node('td',gainText(r.gain)),costs);
   const status=node('td',r.status==='unknown'?'Conditional / unknown':r.status==='blocked'&&r.delta?'Needs coordinated swap':r.status);status.className=r.status;tr.append(status);table.append(tr);
  }if(!rows.length){const tr=node('tr'),td=node('td',snapshot?'No verified candidates for the loaded data.':'Choose a character to begin.');td.colSpan=5;tr.append(td);table.append(tr);}byId('ledger').replaceChildren(table);focusActionKey=null;restoreFocus?.focus({preventScroll:true});

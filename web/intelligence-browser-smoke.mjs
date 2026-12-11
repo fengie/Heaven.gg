@@ -1,6 +1,7 @@
 // Exercise the actual built/served page and module imports with synthetic provider responses.
 // This is not a live NCSOFT transport, CORS, character ownership or wallet-access test.
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 export async function checkIntelligence(browser,baseUrl){
  const context=await browser.newContext({viewport:{width:1280,height:850},locale:'en-US'});
  try{
@@ -93,11 +94,17 @@ export async function checkIntelligence(browser,baseUrl){
   const boundCost=page.getByLabel('Bound Kina cost');
   const tradableCost=page.getByLabel('Tradable Kina cost');
   const confirmed=page.getByLabel('I verified the exact change and full cost in game');
-  await gearChange.selectOption('reference:1:0:critBonus');
+  const chooseShoulder=page.locator('#best-plan').getByRole('button',{name:/Enter cost for Shoulder/});
+  await chooseShoulder.click();
+  assert.equal(await gearChange.inputValue(),'reference:1:0:critBonus');
+  assert.equal(await boundCost.evaluate(input=>input===document.activeElement),true);
+  assert.equal(await confirmed.isChecked(),false);
+  assert.equal(await page.locator('#budget-costs li').count(),0,'opening cost entry must not confirm a quote');
   await boundCost.fill('1000');await tradableCost.fill('200');await confirmed.check();
   await boundCost.fill('1001');assert.equal(await confirmed.isChecked(),false,'a price edit needs a new confirmation');
   await confirmed.check();
-  await gearChange.selectOption('reference:2:0:accuracy');
+  await page.locator('#ledger tr[data-action-id="reference:2:0:accuracy"]').getByRole('button',{name:/Enter cost for Shoes/}).click();
+  assert.equal(await gearChange.inputValue(),'reference:2:0:accuracy');
   assert.equal(await boundCost.inputValue(),'','changing the gear choice must clear the prior item cost');
   assert.equal(await tradableCost.inputValue(),'');assert.equal(await confirmed.isChecked(),false);
   async function confirmGearCost(id,bound,tradable){
@@ -112,9 +119,42 @@ export async function checkIntelligence(browser,baseUrl){
   assert.match(paired,/Shoulder: Accuracy 31/);
   assert.match(paired,/Shoes: Critical Hit 26/);
   assert.match(paired,/5,000 bound \+ 200 tradable Kina/);
+  assert.match(paired,/Remaining: 0 bound \+ 0 tradable Kina/);
+  const editShoulder=page.getByRole('button',{name:/Edit cost for Shoulder/});
+  assert.equal(await editShoulder.count(),1,'each confirmed quote can be edited from its saved row');
+  await editShoulder.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await gearChange.inputValue(),'reference:1:0:critBonus');
+  assert.equal(await boundCost.evaluate(input=>input===document.activeElement),true);
+  assert.equal(await boundCost.inputValue(),'1000','reopen the confirmed cost for this exact gear change');
+  assert.equal(await tradableCost.inputValue(),'200');
+  assert.equal(await confirmed.isChecked(),false,'editing a saved cost still requires explicit confirmation');
+  await boundCost.fill('1001');
+  await tradableCost.fill('201');
+  await confirmed.check();
+  await editShoulder.click();
+  assert.equal(await boundCost.inputValue(),'1000','reopening the same quote restores the saved bound amount');
+  assert.equal(await tradableCost.inputValue(),'200','reopening the same quote restores the saved tradable amount');
+  assert.equal(await confirmed.isChecked(),false,'reopening the same quote clears a confirmation for abandoned input');
+  await confirmed.check();
+  await page.getByRole('button',{name:/Remove cost for Shoulder/}).click();
+  assert.equal(await gearChange.evaluate(input=>input===document.activeElement),true);
+  assert.equal(await gearChange.inputValue(),'reference:1:0:critBonus');
+  assert.equal(await boundCost.inputValue(),'','removing the open quote clears its saved amount');
+  assert.equal(await tradableCost.inputValue(),'');
+  assert.equal(await confirmed.isChecked(),false,'removing a quote invalidates its confirmation');
+  assert.equal(await page.locator('#budget-costs li').count(),1);
+  assert.match(await page.locator('#budget-costs').innerText(),/Shoes/);
+  assert.match(await confirmGearCost('reference:1:0:critBonus',1000,200),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4001,0),/Keep the observed build/);
+  assert.doesNotMatch(await page.locator('#budget-costs').innerText(),/Short by/);
+  assert.match(await confirmGearCost('reference:2:0:accuracy',5001,0),/Keep the observed build/);
+  assert.match(await page.locator('#budget-costs li').filter({hasText:'Shoes'}).innerText(),/Short by 1 bound Kina/);
   assert.match(await confirmGearCost('reference:2:0:accuracy',4000,0),/12\.84 pp/);
   assert.match(await confirmGearCost('reference:1:0:critBonus',1000,201),/Keep the observed build/);
+  assert.match(await page.locator('#budget-costs li').filter({hasText:'Shoulder'}).innerText(),/Short by 1 tradable Kina/);
+  await confirmGearCost('reference:1:0:critBonus',900,185);
+  assert.match(await budgetPlan.innerText(),/Remaining: 100 bound \+ 15 tradable Kina/);
   assert.equal(requests.length,count,'budgeted comparison must not query the provider');
   await page.locator('#refresh').click();assert.equal(await page.locator('#wallet').innerText(),'Unknown');
   assert.doesNotMatch(await budgetPlan.innerText(),/12\.84 pp/);
@@ -168,6 +208,35 @@ export async function checkIntelligence(browser,baseUrl){
   await page.waitForFunction(()=>document.querySelector('#coverage').textContent.includes('Imported historical observation'));
   assert.equal(await page.locator('#name').innerText(),'Fixture');
   assert.equal(requests.length,beforeImport);
+  // Release the older read while the newer selection is still pending.
+  // Completing a read must not determine which file owns the planner state.
+  const originalPack=JSON.parse(await readFile(localFile,'utf8'));
+  const packs=Object.fromEntries([
+   ['older-observation.json','Older fixture'],['latest-observation.json','Latest fixture']
+  ].map(([file,name])=>[file,JSON.stringify({...originalPack,snapshot:{...originalPack.snapshot,name}})]));
+  await page.evaluate(packs=>{
+   const original=File.prototype.text;
+   window.releaseObservationReads={};
+   File.prototype.text=function(){
+    if(!Object.hasOwn(packs,this.name))return original.call(this);
+    return new Promise(resolve=>{window.releaseObservationReads[this.name]=()=>resolve(packs[this.name]);});
+   };
+  },packs);
+  const observationInput=page.locator('#import-observation');
+  for(const name of Object.keys(packs)){
+   await observationInput.setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(packs[name])});
+   await page.waitForFunction(file=>typeof window.releaseObservationReads[file]==='function',name);
+  }
+  await page.evaluate(async ()=>{
+   window.releaseObservationReads['older-observation.json']();
+   await Promise.resolve();
+  });
+  assert.equal(await page.locator('#name').innerText(),'Fixture','a superseded import must not briefly replace the current gear');
+  await page.evaluate(()=>window.releaseObservationReads['latest-observation.json']());
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Latest fixture');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='Latest fixture');
+  assert.equal(requests.length,beforeImport,'overlapping local imports must not fetch a character');
   await page.locator('#forget').click();
   // Companion-shaped armory bundle and explicit actor/encounter selection, all offline.
   const raw={info:{profile:{characterId:'fixture=',serverId:1101,characterName:'Fixture'},stat:{statList:[{type:'ItemLevel',value:2800},{name:'Might',value:100,statSecondList:['Attack increase +1.4%']}]},daevanion:{boardList:[{id:1,openNodeCount:1,totalNodeCount:2}]}},equipment:{equipment:{equipmentList:[{id:101,slotPos:1,name:'Shoulder'}]},skill:{skillList:[]}},daevanion:{1:{nodeList:[{boardId:1,nodeId:1,type:'Stat',open:1},{boardId:1,nodeId:2,type:'Stat',open:0}]}}};
