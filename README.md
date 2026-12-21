@@ -1,10 +1,22 @@
-# CH-tables
+# Heaven.gg
 
-> ⏱️ Last README update: **October 8, 2026 · 9:03:07 PM EDT** _(repo-enforced)_
+> ⏱️ Last README update: **December 21, 2026 · 2:10:34 PM EST** _(repo-enforced)_
+
+[Open Heaven.gg](https://fengie.github.io/Heaven.gg/) to compare gear, plan upgrades and explore game data in your browser. No Python setup required.
+
+| I want to… | Start here |
+| --- | --- |
+| Decide what to upgrade in AION 2 | [My Character Planner](https://fengie.github.io/Heaven.gg/aion2/profile.html) lets you try a gear and income scenario. It saves in this browser. Use **Reset local profile** only if you want to clear that saved profile. |
+| Compare AION 2 shop options | [Atreia Atlas](https://fengie.github.io/Heaven.gg/aion2/index.html) compares packs, passes and cosmetics. Check current in-game prices before spending. |
+| Find another tool | [Game Tools](https://fengie.github.io/Heaven.gg/game-tools.html) groups tools by game. |
+
+These links open the live site. Newer work in this repository may still be awaiting release.
+
+## Celtic Heroes developer tools
 
 Celtic Heroes class/boss data utilities, normalized class samples, and reproducible effective-DPS analysis.
 
-## Quick start
+### Quick start
 
 ```powershell
 py -m venv .venv
