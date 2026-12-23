@@ -203,7 +203,7 @@ export async function checkIntelligence(browser,baseUrl){
   assert.equal(await actionChoice.inputValue(),'dislike','same-character action preference must persist across reload');
   await actionChoice.selectOption('category');
   assert.equal(await page.locator('#preferred-plan').isHidden(),true);
-  assert.equal(requests.filter(x=>x.endsWith('/search/v2/character')).length,1);
+  assert.deepEqual(searchServers,['1101','1101'],'only the initial and replacement searches should reach the provider');
   assert.match(await page.locator('#history-summary').textContent(),/0 observed changes/);
   fixtures['/api/character/info'].profile.combatPower=1250;
   await page.locator('#refresh').click();
