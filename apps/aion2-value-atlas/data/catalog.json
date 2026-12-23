@@ -89,6 +89,7 @@
       "renewal": "season",
       "limit": "Once per character",
       "availability": "until Dec 15, 2026 maintenance",
+      "reported_window_end": "2026-12-15",
       "confidence": "high",
       "source_ids": [
         "official-pass"
@@ -108,6 +109,7 @@
       "renewal": "season",
       "limit": "Verify in client",
       "availability": "until Oct 28, 2026 maintenance (verify)",
+      "reported_window_end": "2026-10-28",
       "confidence": "medium",
       "source_ids": [
         "official-pass"
@@ -146,6 +148,7 @@
       "renewal": "one-time",
       "limit": "See specific item",
       "availability": "rotation through Oct 28, 2026",
+      "reported_window_end": "2026-10-28",
       "confidence": "medium",
       "source_ids": [
         "official-skins"
@@ -165,6 +168,7 @@
       "renewal": "one-time",
       "limit": "Class / character / server restrictions",
       "availability": "rotation through Oct 28, 2026",
+      "reported_window_end": "2026-10-28",
       "confidence": "medium",
       "source_ids": [
         "official-skins"
@@ -184,6 +188,7 @@
       "renewal": "one-time",
       "limit": "Once per server",
       "availability": "until Oct 28, 2026 maintenance",
+      "reported_window_end": "2026-10-28",
       "confidence": "high",
       "source_ids": [
         "official-skins"
@@ -203,6 +208,7 @@
       "renewal": "one-time",
       "limit": "Once per server",
       "availability": "until Oct 28, 2026 maintenance",
+      "reported_window_end": "2026-10-28",
       "confidence": "high",
       "source_ids": [
         "official-skins"
@@ -222,6 +228,7 @@
       "renewal": "one-time",
       "limit": "Once per character",
       "availability": "until Oct 28, 2026 maintenance",
+      "reported_window_end": "2026-10-28",
       "confidence": "high",
       "source_ids": [
         "official-skins"
@@ -241,6 +248,7 @@
       "renewal": "one-time",
       "limit": "Once per character",
       "availability": "until Oct 28, 2026 maintenance",
+      "reported_window_end": "2026-10-28",
       "confidence": "high",
       "source_ids": [
         "official-skins"

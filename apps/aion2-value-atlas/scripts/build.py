@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build self-contained offline app; fail closed on invalid catalog or broken citations."""
 import json
+from datetime import date
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 catalog = json.loads((root / 'data/catalog.json').read_text(encoding='utf-8'))
@@ -10,6 +11,9 @@ assert len(ids) == len(catalog['sources'])
 for group in ('packs', 'products', 'patches'):
     for record in catalog[group]:
         assert set(record['source_ids']) <= ids, (group, record)
+for item in catalog['products']:
+    if 'reported_window_end' in item:
+        assert date.fromisoformat(item['reported_window_end']).isoformat() == item['reported_window_end']
 for item in catalog['packs']:
     assert item['quna'] > 0 and item['usd_cents'] > 0 and item['mileage'] >= 0
 for item in catalog['mileage_items']:
