@@ -87,7 +87,27 @@ export async function checkIntelligence(browser,baseUrl){
   assert.doesNotMatch(await page.locator('#status').innerText(),/Searching|denied/i);
   assert.equal(await page.locator('#results button').count(),0);
   await page.unroute(searchUrl,delayedSearch);
+  // Transport is serialized. Hold a completion above that queue to exercise
+  // a provider that returns a stale result even after cancellation.
+  await page.evaluate(async()=>{
+   const {ArmoryClient}=await import('./scripts/armory-engine.mjs');
+   const search=ArmoryClient.prototype.search;
+   ArmoryClient.prototype.search=function(name,region,{serverId}){
+    ArmoryClient.prototype.search=search;
+    return new Promise(resolve=>{
+     window.finishOldSearch=()=>resolve({rows:[{name:'Old',serverName:'Israphel',key:{region,serverId},level:12}]});
+    });
+   };
+  });
+  await page.getByRole('button',{name:'Find character'}).click();
+  await page.waitForFunction(()=>typeof window.finishOldSearch==='function');
   await page.locator('#server-filter').selectOption('1101');
+  await page.getByRole('button',{name:'Find character'}).click();
+  const result=page.locator('#results button');
+  await result.first().waitFor();
+  await page.evaluate(()=>{window.finishOldSearch();delete window.finishOldSearch;});
+  assert.deepEqual(await result.allTextContents(),['Fixture · Siel · nae · level 45']);
+  assert.equal(await page.locator('#status').innerText(),'Select the matching character and server.');
   assert.match(await page.locator('#facts').textContent(),/Critical Damage Boost: 0%/);
   await page.locator('#objective').selectOption('critBonus');const plan=await page.locator('#best-plan').innerText();
   assert.match(plan,/12\.84 pp/);assert.match(plan,/Shoulder: Accuracy 31/);assert.match(plan,/Shoes: Critical Hit 26/);assert.match(plan,/Net raw Accuracy \+16/);
